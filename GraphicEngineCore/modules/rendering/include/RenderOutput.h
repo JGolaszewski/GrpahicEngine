@@ -6,7 +6,9 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 #ifdef _MSC_VER
@@ -48,6 +50,18 @@ struct ENGINE_API RenderOutputPlane {
   std::vector<float> Pixels; ///< Tightly packed top-to-bottom pixel samples.
 };
 
+/// GPU elapsed time for one executed camera render stage.
+struct GpuRenderStageTiming {
+  std::string Name;          ///< Display name of the render stage.
+  double Milliseconds = 0.0; ///< Elapsed GPU time in milliseconds.
+};
+
+/// GPU timings for the render graph that produced this output's image.
+struct GpuRenderTiming {
+  double TotalMilliseconds = 0.0;           ///< Elapsed GPU time from the first stage to the last.
+  std::vector<GpuRenderStageTiming> Stages; ///< Executed stages in render order.
+};
+
 /// Owning CPU result of a completed final render.
 ///
 /// Every plane has Width * Height * ChannelCount float32 samples in row-major
@@ -73,6 +87,9 @@ public:
   /// Returns the owned planes for a post-processing hook.
   /// @return Mutable plane span, valid until destruction or move assignment.
   std::span<RenderOutputPlane> GetMutablePlanes() noexcept { return m_Planes; }
+  /// Returns optional GPU timing for this image, ending before readback copies.
+  /// @return Timing when requested and valid, or an empty optional.
+  const std::optional<GpuRenderTiming>& GetGpuTiming() const noexcept { return m_GpuTiming; }
   /// Returns the requested plane, or an empty span if this output is malformed.
   /// @param aov Stable plane identifier to look up.
   /// @return Tightly packed plane samples, or an empty span when unavailable.
@@ -84,6 +101,7 @@ public:
 
 private:
   std::vector<RenderOutputPlane> m_Planes;
+  std::optional<GpuRenderTiming> m_GpuTiming;
   friend class RenderSystem;
 };
 

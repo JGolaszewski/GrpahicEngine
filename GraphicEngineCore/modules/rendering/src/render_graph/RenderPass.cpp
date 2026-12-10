@@ -777,6 +777,26 @@ CameraPostProcessPass::CameraPostProcessPass(std::shared_ptr<CameraPostProcessRe
                                              Stage stage, uint32_t pyramidLevel)
     : m_Resources(std::move(resources)), m_EffectIndex(effectIndex), m_Stage(stage), m_PyramidLevel(pyramidLevel) {}
 
+auto CameraPostProcessPass::GetTimingLabel() const -> std::string {
+  if (m_Views.empty()) {
+    return {};
+  }
+  const std::string effectNumber = std::to_string(m_EffectIndex + 1);
+  switch (m_Stage) {
+  case Stage::Effect:
+    return effectNumber + (std::holds_alternative<Engine::Ecs::ColorGradingEffect>(m_Views.front().Effect)
+                               ? ". Color grading"
+                               : ". FXAA");
+  case Stage::BloomDownsample:
+    return effectNumber + ". Bloom downsample (level " + std::to_string(m_PyramidLevel + 1) + ")";
+  case Stage::BloomUpsample:
+    return effectNumber + ". Bloom upsample (level " + std::to_string(m_PyramidLevel + 1) + ")";
+  case Stage::BloomComposite:
+    return effectNumber + ". Bloom composite";
+  }
+  return {};
+}
+
 void CameraPostProcessPass::Setup(RGBuilder& builder, FrameBlackboard& blackboard) {
   m_Views.clear();
   for (RenderView* view : blackboard.GetSceneViews()) {

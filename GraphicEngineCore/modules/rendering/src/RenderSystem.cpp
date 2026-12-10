@@ -8,6 +8,7 @@
 #include "rendering/src/ShaderFactory.h"
 #include "rendering/src/TextureBackend.h"
 #include "rendering/src/render_graph/FrameContext.h"
+#include "rendering/src/render_graph/GpuRenderTimingCapture.h"
 #include "rendering/src/render_graph/RenderGraph.h"
 #include "rendering/src/render_graph/RenderPass.h"
 #include "runtime/include/LogMacros.h"
@@ -68,6 +69,7 @@ struct RenderSystem::FinalReadbackCapture {
   std::vector<nvrhi::StagingTextureHandle> Staging;
   nvrhi::EventQueryHandle CompletionQuery;
   Engine::FinalColorPostProcess PostProcess;
+  std::optional<Renderer::GpuRenderTimingCapture> Timing;
   bool Submitted = false;
 };
 
@@ -341,7 +343,10 @@ void RenderSystem::BeginFrame() {
   ClearFrameBuffer();
   m_MaterialSystem->UpdateDirtyMaterials(m_CommandList->Handle);
 
-  m_FrameContext->BeginGpuTiming(m_CommandList->Handle);
+  // The detailed capture uses a single D3D11 disjoint query for its own render frame.
+  if (m_FinalReadbackCapture == nullptr || m_FinalReadbackCapture->Submitted || !m_FinalReadbackCapture->Timing) {
+    m_FrameContext->BeginGpuTiming(m_CommandList->Handle);
+  }
 
   m_RenderGraph->Reset();
 }
@@ -949,7 +954,15 @@ void RenderSystem::EndFrame() {
   if (m_LastRenderGraphFailure.starts_with("compile: ")) {
     m_LastRenderGraphFailure.clear();
   }
-  if (!m_RenderGraph->Execute(m_CommandList->Handle)) {
+  auto* timing =
+      m_FinalReadbackCapture != nullptr && !m_FinalReadbackCapture->Submitted && m_FinalReadbackCapture->Timing
+          ? &*m_FinalReadbackCapture->Timing
+          : nullptr;
+  const bool rendered = m_RenderGraph->Execute(m_CommandList->Handle, timing);
+  if (timing != nullptr) {
+    timing->End();
+  }
+  if (!rendered) {
     const std::string failure = "execute: " + m_RenderGraph->GetLastError();
     if (failure != m_LastRenderGraphFailure) {
       ENGINE_LOG_ERROR_CODE("Render", "render.graph.execute_failed", "Render graph execution failed | error: {}",
@@ -1000,8 +1013,8 @@ auto RenderSystem::BeginFinalRender(Engine::Scene& scene, const ::Engine::Render
                                     uint32_t height, const Engine::FinalColorPostProcess& postProcess,
                                     const Engine::EnvironmentLightingSettings& environment,
                                     const Engine::Ecs::CameraPostProcessing& cameraPostProcessing,
-                                    std::optional<Engine::AmbientLightSettings> ambientLightOverride)
-    -> Engine::Result<FinalRenderTicket> {
+                                    std::optional<Engine::AmbientLightSettings> ambientLightOverride,
+                                    FinalRenderTiming timing) -> Engine::Result<FinalRenderTicket> {
   if (m_FrameActive || (m_FinalReadbackCapture != nullptr)) {
     return std::unexpected(Engine::MakeError("final rendering requires an idle render system"));
   }
@@ -1050,6 +1063,9 @@ auto RenderSystem::BeginFinalRender(Engine::Scene& scene, const ::Engine::Render
     capture->Ticket = ++m_NextFinalRenderTicket;
   }
   capture->PostProcess = postProcess;
+  if (timing == FinalRenderTiming::Enabled) {
+    capture->Timing.emplace();
+  }
   constexpr uint32_t outputCount = 5;
   capture->Sources.reserve(outputCount);
   capture->Staging.reserve(outputCount);
@@ -1126,6 +1142,9 @@ auto RenderSystem::PollFinalRender(FinalRenderTicket ticket) -> Engine::Result<s
   Engine::RenderOutput output;
   output.Width = width;
   output.Height = height;
+  if (m_FinalReadbackCapture->Timing) {
+    output.m_GpuTiming = m_FinalReadbackCapture->Timing->Resolve();
+  }
   const std::array<Engine::RenderAov, outputCount> aovs = {
       Engine::RenderAov::FinalColor, Engine::RenderAov::Depth, Engine::RenderAov::WorldNormal,
       Engine::RenderAov::SpecularLighting, Engine::RenderAov::DiffuseLighting};
@@ -1202,10 +1221,10 @@ auto RenderSystem::RenderFinal(Engine::Scene& scene, const ::Engine::Renderer::C
                                uint32_t height, const Engine::FinalColorPostProcess& postProcess,
                                const Engine::EnvironmentLightingSettings& environment,
                                const Engine::Ecs::CameraPostProcessing& cameraPostProcessing,
-                               std::optional<Engine::AmbientLightSettings> ambientLightOverride)
-    -> Engine::Result<Engine::RenderOutput> {
+                               std::optional<Engine::AmbientLightSettings> ambientLightOverride,
+                               FinalRenderTiming timing) -> Engine::Result<Engine::RenderOutput> {
   auto ticket = BeginFinalRender(scene, camera, width, height, postProcess, environment, cameraPostProcessing,
-                                 ambientLightOverride);
+                                 ambientLightOverride, timing);
   if (!ticket) {
     return std::unexpected(ticket.error());
   }

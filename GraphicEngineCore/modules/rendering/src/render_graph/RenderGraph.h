@@ -21,6 +21,8 @@
 
 namespace Engine::Renderer {
 
+class GpuRenderTimingCapture;
+
 struct RGPassNode {
   std::unique_ptr<IRenderPass> pass;
   RGPassDependencies deps;
@@ -59,7 +61,7 @@ public:
   void Reset();
   bool AddPass(std::unique_ptr<IRenderPass> pass);
   bool Compile();
-  bool Execute(nvrhi::ICommandList* cmd);
+  bool Execute(nvrhi::ICommandList* cmd, GpuRenderTimingCapture* timing = nullptr);
   const std::string& GetLastError() const noexcept { return m_LastError; }
   std::string Dump() const;
 
