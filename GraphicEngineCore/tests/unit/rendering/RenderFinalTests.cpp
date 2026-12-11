@@ -6,6 +6,7 @@
 #include "rendering/include/renderer/Viewport.h"
 #include "rendering/include/renderer/brdf/Brdf.h"
 #include "rendering/src/SceneRenderer.h"
+#include "rendering/src/render_graph/GpuRenderTimingCapture.h"
 #include "rendering/src/render_graph/RenderGraph.h"
 #include "rendering/src/render_graph/RenderView.h"
 #include "scene/include/Scene.h"
@@ -439,6 +440,7 @@ TEST(RenderFinalTests, WARPFinalOutputUsesRequestedDimensionsAndOmitsDebugPass) 
   EXPECT_EQ(finalViews.front()->ViewportHeight, height);
 
   const Engine::RenderOutput& output = result.value();
+  EXPECT_FALSE(output.GetGpuTiming().has_value());
   EXPECT_EQ(output.Width, width);
   EXPECT_EQ(output.Height, height);
   const auto planes = output.GetPlanes();
@@ -465,6 +467,74 @@ TEST(RenderFinalTests, WARPFinalOutputUsesRequestedDimensionsAndOmitsDebugPass) 
   renderer.SubmitViews({editorBinding});
   renderer.EndFrame();
   EXPECT_NE(renderer.GetRenderGraph()->Dump().find("DebugPass"), std::string::npos);
+}
+
+TEST(GpuRenderTimingTests, ConvertsSharedBoundariesToMillisecondsAndRejectsInvalidSamples) {
+  const std::array<Engine::Renderer::GpuRenderTimestamp, 3> timestamps{
+      {{"Shadows", 1'000'000'000'000}, {"Forward shading", 1'000'000'000'250}, {"FXAA", 1'000'000'000'250}}};
+  constexpr uint64_t frequency = 1'000'000;
+  constexpr uint64_t end = 1'000'000'001'750;
+  const auto timing = Engine::Renderer::MakeGpuRenderTiming(frequency, false, timestamps, end);
+  ASSERT_TRUE(timing.has_value());
+  ASSERT_EQ(timing->Stages.size(), timestamps.size());
+  EXPECT_DOUBLE_EQ(timing->TotalMilliseconds, 1.75);
+  EXPECT_EQ(timing->Stages.at(0).Name, "Shadows");
+  EXPECT_DOUBLE_EQ(timing->Stages.at(0).Milliseconds, 0.25);
+  EXPECT_DOUBLE_EQ(timing->Stages.at(1).Milliseconds, 0.0);
+  EXPECT_DOUBLE_EQ(timing->Stages.at(2).Milliseconds, 1.5);
+  EXPECT_FALSE(Engine::Renderer::MakeGpuRenderTiming(0, false, timestamps, end));
+  EXPECT_FALSE(Engine::Renderer::MakeGpuRenderTiming(frequency, true, timestamps, end));
+  EXPECT_FALSE(Engine::Renderer::MakeGpuRenderTiming(frequency, false, {}, end));
+  EXPECT_FALSE(Engine::Renderer::MakeGpuRenderTiming(frequency, false, timestamps, timestamps.front().Ticks));
+}
+
+TEST(RenderFinalTests, WARPGpuTimingMatchesTheStagesOfEachCapture) {
+  EngineTests::WarpDevice device;
+  if (!device.Initialize()) {
+    GTEST_SKIP() << "D3D11 WARP device could not be created on this host";
+  }
+  EngineTests::WarpRenderBackend backend(device.GetDevice());
+  Engine::RenderSystem renderer(&backend);
+  ASSERT_TRUE(renderer.IsValid());
+  Engine::Scene scene;
+  const Engine::Renderer::CameraView camera;
+  const Engine::Ecs::CameraPostProcessing effects{.Effects = {Engine::Ecs::BloomEffect{}, Engine::Ecs::FxaaEffect{}},
+                                                  .AmbientOcclusion =
+                                                      Engine::Ecs::ScreenSpaceAmbientOcclusionSettings{}};
+  const auto profiled =
+      renderer.RenderFinal(scene, camera, 32, 32, {}, {}, effects, {}, Engine::FinalRenderTiming::Enabled);
+  ASSERT_TRUE(profiled.has_value()) << (profiled.has_value() ? "" : profiled.error().Message);
+  EXPECT_EQ(profiled->GetPlanes().size(), 5U);
+  if (!profiled->GetGpuTiming()) {
+    GTEST_SKIP() << "D3D11 WARP did not return valid GPU timestamps";
+  }
+  const auto verify = [](const Engine::GpuRenderTiming& timing, std::span<const std::string_view> expectedStages) {
+    ASSERT_EQ(timing.Stages.size(), expectedStages.size());
+    double sum = 0.0;
+    for (size_t index = 0; index < expectedStages.size(); ++index) {
+      EXPECT_EQ(timing.Stages.at(index).Name, expectedStages[index]);
+      EXPECT_GE(timing.Stages.at(index).Milliseconds, 0.0);
+      sum += timing.Stages.at(index).Milliseconds;
+    }
+    EXPECT_NEAR(timing.TotalMilliseconds, sum, 1e-8);
+  };
+  constexpr std::array<std::string_view, 10> processedStages{"Shadows",
+                                                             "Ambient occlusion geometry",
+                                                             "Ambient occlusion",
+                                                             "Forward shading",
+                                                             "1. Bloom downsample (level 1)",
+                                                             "1. Bloom downsample (level 2)",
+                                                             "1. Bloom upsample (level 1)",
+                                                             "1. Bloom composite",
+                                                             "2. FXAA",
+                                                             "Post-process composite"};
+  verify(*profiled->GetGpuTiming(), processedStages);
+
+  const auto basic = renderer.RenderFinal(scene, camera, 32, 32, {}, {}, {}, {}, Engine::FinalRenderTiming::Enabled);
+  ASSERT_TRUE(basic.has_value()) << (basic.has_value() ? "" : basic.error().Message);
+  ASSERT_TRUE(basic->GetGpuTiming().has_value());
+  constexpr std::array<std::string_view, 2> basicStages{"Shadows", "Forward shading"};
+  verify(*basic->GetGpuTiming(), basicStages);
 }
 
 TEST(RenderFinalTests, WARPSceneViewportAndPipMatchPngDisplayTransformWhileFinalAovStaysLinear) {

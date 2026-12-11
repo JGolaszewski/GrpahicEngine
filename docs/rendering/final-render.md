@@ -10,6 +10,12 @@ compatibility wrapper. Final rendering does not include editor gizmos, camera
 frusta, or other debug geometry. Editor viewport rendering keeps its viewport
 dimensions and debug overlays.
 
+Pass `FinalRenderTiming::Enabled` to collect per-stage GPU timestamps for that
+final render. `RenderOutput::GetGpuTiming()` returns the total and ordered stage
+durations in milliseconds when the D3D11 timestamps are available and valid.
+The timing ends before copies to staging textures, and an unavailable timing
+sample does not affect the image result.
+
 `RenderOutputExportService` starts PNG or selected-AOV EXR exports from a final
 render. Its `Update` method polls readback on the render thread and queues
 CPU-owned pixels for a background OpenImageIO writer. The service reports

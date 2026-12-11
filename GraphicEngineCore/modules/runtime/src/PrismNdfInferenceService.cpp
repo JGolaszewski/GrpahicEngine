@@ -1,10 +1,11 @@
 #include "runtime/include/PrismNdfInferenceService.h"
 
-#include "rendering/include/renderer/PrismNdfMath.h"
 #include "PrismNdfInferenceControls.h"
+#include "rendering/include/renderer/PrismNdfMath.h"
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstddef>
@@ -174,10 +175,15 @@ struct PrismNdfInferenceService::Impl {
   }
 
   void SetStatus(uint64_t id, PrismNdfInferencePhase phase, float progress, std::string message = {},
-                 std::shared_ptr<const PrismNdfData> result = {}) {
+                 std::shared_ptr<const PrismNdfData> result = {},
+                 std::optional<double> finishedStageMilliseconds = std::nullopt) {
     std::lock_guard lock(Mutex);
     auto found = States.find(id);
     if (found != States.end()) {
+      if (finishedStageMilliseconds) {
+        found->second.timing.stages.push_back({found->second.phase, *finishedStageMilliseconds});
+        found->second.timing.totalMilliseconds += *finishedStageMilliseconds;
+      }
       found->second.phase = phase;
       found->second.progress = progress;
       found->second.message = std::move(message);
@@ -428,6 +434,19 @@ struct PrismNdfInferenceService::Impl {
     }
     try {
       SetStatus(id, PrismNdfInferencePhase::Tokenizing, 0.05F);
+      using Clock = std::chrono::steady_clock;
+      auto stageStart = Clock::now();
+      const auto advance = [&](PrismNdfInferencePhase phase, float progress,
+                               std::shared_ptr<const PrismNdfData> result = {}) -> bool {
+        const double elapsed = std::chrono::duration<double, std::milli>(Clock::now() - stageStart).count();
+        if (IsCancelled(id)) {
+          SetStatus(id, PrismNdfInferencePhase::Cancelled, 1.0F, "Generation cancelled", {}, elapsed);
+          return false;
+        }
+        SetStatus(id, phase, progress, {}, std::move(result), elapsed);
+        stageStart = Clock::now();
+        return true;
+      };
       std::vector<int64_t> inputIds;
       std::vector<int64_t> attentionMask;
       std::string error;
@@ -439,8 +458,7 @@ struct PrismNdfInferenceService::Impl {
         SetStatus(id, PrismNdfInferencePhase::Failed, 1.0F, std::move(error));
         return;
       }
-      if (IsCancelled(id)) {
-        SetStatus(id, PrismNdfInferencePhase::Cancelled, 1.0F, "Generation cancelled");
+      if (!advance(PrismNdfInferencePhase::Encoding, 0.3F)) {
         return;
       }
 
@@ -452,7 +470,6 @@ struct PrismNdfInferenceService::Impl {
       const std::array<int64_t, 2> gridShape{1, 16384};
       auto controlFeatures = Runtime::Detail::ParsePrismControlFeatures(prompt, directional);
 
-      SetStatus(id, PrismNdfInferencePhase::Encoding, 0.3F);
       Ort::Value idsTensor = Ort::Value::CreateTensor<int64_t>(memory, inputIds.data(), inputIds.size(),
                                                                tokenShape.data(), tokenShape.size());
       Ort::Value maskTensor = Ort::Value::CreateTensor<int64_t>(memory, attentionMask.data(), attentionMask.size(),
@@ -463,51 +480,47 @@ struct PrismNdfInferenceService::Impl {
       auto encoded =
           models.Encoder->Run(Ort::RunOptions{nullptr}, encoderInputs, encoderTensors.data(), 2, encoderOutputs, 1);
       auto embedding = TensorFloats(encoded.front(), embeddingShape, "normalized_embedding");
-      if (IsCancelled(id)) {
-        SetStatus(id, PrismNdfInferencePhase::Cancelled, 1.0F, "Generation cancelled");
+      if (!advance(PrismNdfInferencePhase::Retrieving, 0.5F)) {
         return;
       }
 
-      SetStatus(id, PrismNdfInferencePhase::Retrieving, 0.5F);
       Ort::Value embeddingTensor = Ort::Value::CreateTensor<float>(memory, embedding.data(), embedding.size(),
                                                                    embeddingShape.data(), embeddingShape.size());
-      Ort::Value controlsTensor = Ort::Value::CreateTensor<float>(memory, controlFeatures.data(), controlFeatures.size(),
-                                                                  controlsShape.data(), controlsShape.size());
+      Ort::Value controlsTensor = Ort::Value::CreateTensor<float>(
+          memory, controlFeatures.data(), controlFeatures.size(), controlsShape.data(), controlsShape.size());
       const char* predictorInputs[] = {"embedding", "control_features"};
       const char* predictorOutputs[] = {"predicted_latent"};
       std::array<Ort::Value, 2> predictorTensors{std::move(embeddingTensor), std::move(controlsTensor)};
       auto predicted = models.Predictor->Run(Ort::RunOptions{nullptr}, predictorInputs, predictorTensors.data(), 2,
-                                            predictorOutputs, 1);
+                                             predictorOutputs, 1);
       auto latent = TensorFloats(predicted.front(), latentShape, "predicted_latent");
-      if (IsCancelled(id)) {
-        SetStatus(id, PrismNdfInferencePhase::Cancelled, 1.0F, "Generation cancelled");
+      if (!advance(PrismNdfInferencePhase::Decoding, 0.7F)) {
         return;
       }
 
-      SetStatus(id, PrismNdfInferencePhase::Decoding, 0.7F);
       Ort::Value latentTensor =
           Ort::Value::CreateTensor<float>(memory, latent.data(), latent.size(), latentShape.data(), latentShape.size());
       const char* decoderInputs[] = {"latent"};
       const char* decoderOutputs[] = {"ndf_grid_flat"};
       auto decoded = models.Decoder->Run(Ort::RunOptions{nullptr}, decoderInputs, &latentTensor, 1, decoderOutputs, 1);
       auto grid = TensorFloats(decoded.front(), gridShape, "ndf_grid_flat");
-      if (IsCancelled(id)) {
-        SetStatus(id, PrismNdfInferencePhase::Cancelled, 1.0F, "Generation cancelled");
+      if (!advance(PrismNdfInferencePhase::Fitting, 0.9F)) {
         return;
       }
 
-      SetStatus(id, PrismNdfInferencePhase::Fitting, 0.9F);
       auto data = std::make_shared<PrismNdfData>();
-      if (!Renderer::FitPrismNdfPayload(grid, *data, error) ||
-          !Renderer::ComputePrismProjectedEnergyNormalization(grid, data->normalization, error)) {
+      if (!Renderer::FitPrismNdfPayload(grid, *data, error)) {
         SetStatus(id, PrismNdfInferencePhase::Failed, 1.0F, std::move(error));
         return;
       }
-      if (IsCancelled(id)) {
-        SetStatus(id, PrismNdfInferencePhase::Cancelled, 1.0F, "Generation cancelled");
+      if (!advance(PrismNdfInferencePhase::Normalizing, 0.97F)) {
         return;
       }
-      SetStatus(id, PrismNdfInferencePhase::Completed, 1.0F, {}, std::move(data));
+      if (!Renderer::ComputePrismProjectedEnergyNormalization(grid, data->normalization, error)) {
+        SetStatus(id, PrismNdfInferencePhase::Failed, 1.0F, std::move(error));
+        return;
+      }
+      (void)advance(PrismNdfInferencePhase::Completed, 1.0F, std::move(data));
     } catch (const Ort::Exception& exception) {
       SetStatus(id, PrismNdfInferencePhase::Failed, 1.0F,
                 std::string("PRISM ONNX inference failed: ") + exception.what());
@@ -658,7 +671,8 @@ auto PrismNdfInferenceService::Start(std::string_view promptText, bool direction
                                                "PRISM 128x128 release prism-onnx-128x128-v1.0.0; "
                                                "E5 encoder release e5-onnx-v1.0.0 revision "
                                                "f169b11e22de13617baa190a028a32f3493550b6; "
-                                               "decoder output ndf_grid_flat float32[1,16384]"};
+                                               "decoder output ndf_grid_flat float32[1,16384]",
+                                               {}};
   m_Impl->Pending.emplace(id, std::pair{std::move(prompt), directional});
   m_Impl->Wake.notify_one();
   return id;

@@ -55,6 +55,7 @@ void CameraPreviewPanel::OnEvent(Engine::Events::Event& event) {
     SetOpen(true);
     m_RefreshRequested = true;
     m_HasImage = false;
+    m_GpuTiming.reset();
     m_Zoom = 1.0F;
     m_ImageOffset = {};
     m_IsPanning = false;
@@ -79,12 +80,14 @@ void CameraPreviewPanel::Hide() {
   SetOpen(false);
   m_RefreshRequested = false;
   m_HasImage = false;
+  m_GpuTiming.reset();
   if (m_ClearPreview) {
     m_ClearPreview();
   }
 }
 
 bool CameraPreviewPanel::RenderSelectedCamera() {
+  m_GpuTiming.reset();
   if (m_Camera == Engine::InvalidEntityHandle || !m_Render) {
     m_HasImage = false;
     m_ImageWidth = 0;
@@ -120,6 +123,7 @@ bool CameraPreviewPanel::RenderSelectedCamera() {
   }
   m_ImageWidth = output.Width;
   m_ImageHeight = output.Height;
+  m_GpuTiming = output.GetGpuTiming();
   m_HasImage = true;
   m_Zoom = 1.0F;
   m_Status = "Rendered " + std::to_string(m_ImageWidth) + " x " + std::to_string(m_ImageHeight) + " preview.";
@@ -234,6 +238,26 @@ void CameraPreviewPanel::Draw() {
     ImGui::SameLine();
     ImGui::Text("%u x %u | %.0f%%", m_ImageWidth, m_ImageHeight, m_Zoom * 100.0F);
     ImGui::TextWrapped("%s", m_Status.c_str());
+    if (m_GpuTiming) {
+      if (ImGui::TreeNode("GpuRenderTiming", "GPU render time %.3f ms", m_GpuTiming->TotalMilliseconds)) {
+        if (ImGui::BeginTable("GpuRenderStages", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+          ImGui::TableSetupColumn("Stage");
+          ImGui::TableSetupColumn("Time (ms)", ImGuiTableColumnFlags_WidthFixed);
+          ImGui::TableHeadersRow();
+          for (const auto& stage : m_GpuTiming->Stages) {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::TextUnformatted(stage.Name.c_str());
+            ImGui::TableSetColumnIndex(1);
+            ImGui::Text("%.3f", stage.Milliseconds);
+          }
+          ImGui::EndTable();
+        }
+        ImGui::TreePop();
+      }
+    } else if (m_HasImage) {
+      ImGui::TextDisabled("GPU render time unavailable");
+    }
     ImGui::Separator();
 
     const bool exportBusy =
@@ -349,9 +373,12 @@ void CameraPreviewPanel::Draw() {
     ImGui::TextDisabled("Drag the image to pan; hover over it and use the mouse wheel to zoom.");
   }
   ImGui::End();
-  if (!IsOpen() && m_ClearPreview) {
-    m_ClearPreview();
+  if (!IsOpen()) {
+    if (m_ClearPreview) {
+      m_ClearPreview();
+    }
     m_HasImage = false;
+    m_GpuTiming.reset();
     m_ImageWidth = 0;
     m_ImageHeight = 0;
   }

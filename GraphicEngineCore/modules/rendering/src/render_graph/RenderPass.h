@@ -4,8 +4,8 @@
 #include "rendering/src/RenderPacket.h"
 #include "rendering/src/render_graph/RGBuilder.h"
 #include "rendering/src/render_graph/RenderContext.h"
-#include "scene/include/components/CameraPostProcessing.h"
 #include "runtime/include/CoreExport.h"
+#include "scene/include/components/CameraPostProcessing.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -30,6 +30,8 @@ public:
   virtual ~IRenderPass() = default;
 
   virtual std::string GetName() const = 0;
+  // A pass that records no GPU work may return an empty label.
+  virtual std::string GetTimingLabel() const { return GetName(); }
   virtual bool HasSideEffect() const { return false; }
   virtual void Setup(RGBuilder& builder, FrameBlackboard& blackboard) = 0;
   virtual bool Execute(nvrhi::ICommandList* cmd, const RenderContext& ctx) = 0;
@@ -41,6 +43,7 @@ public:
   ShadowPass();
 
   std::string GetName() const override { return "ShadowPass"; }
+  std::string GetTimingLabel() const override { return "Shadows"; }
 
   void Setup(::Engine::Renderer::RGBuilder& builder, ::Engine::Renderer::FrameBlackboard& blackboard) override;
   bool Execute(nvrhi::ICommandList* cmd, const ::Engine::Renderer::RenderContext& ctx) override;
@@ -61,6 +64,7 @@ public:
   explicit ForwardPass(Engine::SceneRenderer* sceneRenderer);
 
   std::string GetName() const override { return "ForwardPass"; }
+  std::string GetTimingLabel() const override { return "Forward shading"; }
   bool HasSideEffect() const override { return true; }
 
   void Setup(::Engine::Renderer::RGBuilder& builder, ::Engine::Renderer::FrameBlackboard& blackboard) override;
@@ -96,6 +100,7 @@ public:
                                      Engine::SceneRenderer* sceneRenderer);
 
   std::string GetName() const override { return "CameraAmbientOcclusionGeometryPass"; }
+  std::string GetTimingLabel() const override { return "Ambient occlusion geometry"; }
   bool HasSideEffect() const override { return true; }
   void Setup(RGBuilder& builder, FrameBlackboard& blackboard) override;
   bool Execute(nvrhi::ICommandList* cmd, const RenderContext& ctx) override;
@@ -117,6 +122,7 @@ public:
   explicit CameraAmbientOcclusionPass(std::shared_ptr<AmbientOcclusionResources> resources);
 
   std::string GetName() const override { return "CameraAmbientOcclusionPass"; }
+  std::string GetTimingLabel() const override { return "Ambient occlusion"; }
   bool HasSideEffect() const override { return true; }
   void Setup(RGBuilder& builder, FrameBlackboard& blackboard) override;
   bool Execute(nvrhi::ICommandList* cmd, const RenderContext& ctx) override;
@@ -149,6 +155,7 @@ public:
                         Stage stage = Stage::Effect, uint32_t pyramidLevel = 0);
 
   std::string GetName() const override { return "CameraPostProcessPass"; }
+  std::string GetTimingLabel() const override;
   bool HasSideEffect() const override { return true; }
   void Setup(RGBuilder& builder, FrameBlackboard& blackboard) override;
   bool Execute(nvrhi::ICommandList* cmd, const RenderContext& ctx) override;
@@ -175,6 +182,7 @@ class ENGINE_API CameraPostProcessCompositePass : public ::Engine::Renderer::IRe
 public:
   explicit CameraPostProcessCompositePass(std::shared_ptr<CameraPostProcessResources> resources);
   std::string GetName() const override { return "CameraPostProcessCompositePass"; }
+  std::string GetTimingLabel() const override { return "Post-process composite"; }
   bool HasSideEffect() const override { return true; }
   void Setup(RGBuilder& builder, FrameBlackboard& blackboard) override;
   bool Execute(nvrhi::ICommandList* cmd, const RenderContext& ctx) override;

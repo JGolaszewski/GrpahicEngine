@@ -2,6 +2,7 @@
 #include "scene/include/SceneDocument.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -20,6 +21,45 @@ auto IsFinitePayload(const Engine::PrismNdfData& payload) -> bool {
          payload.residuals.size() == Engine::PrismNdfSampleCount &&
          std::ranges::all_of(payload.zernikeCoefficients, [](float value) { return std::isfinite(value); }) &&
          std::ranges::all_of(payload.residuals, [](float value) { return std::isfinite(value); });
+}
+
+auto HasCompleteTiming(const Engine::PrismNdfInferenceTiming& timing) -> bool {
+  using Phase = Engine::PrismNdfInferencePhase;
+  constexpr std::array expected{Phase::Tokenizing, Phase::Encoding, Phase::Retrieving,
+                                Phase::Decoding,   Phase::Fitting,  Phase::Normalizing};
+  if (timing.stages.size() != expected.size()) {
+    return false;
+  }
+  double sum = 0.0;
+  for (size_t index = 0; index < expected.size(); ++index) {
+    const auto& stage = timing.stages.at(index);
+    if (stage.phase != expected.at(index) || !std::isfinite(stage.milliseconds) || stage.milliseconds < 0.0) {
+      return false;
+    }
+    sum += stage.milliseconds;
+  }
+  return sum > 0.0 && std::abs(timing.totalMilliseconds - sum) < 1e-8;
+}
+
+auto CheckFailedRequestTiming(Engine::PrismNdfInferenceService& service, uint64_t previousRequest) -> bool {
+  const auto request = service.Start("anisotropy=120%", false);
+  if (!request || service.Poll(previousRequest)) {
+    return false;
+  }
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+  while (std::chrono::steady_clock::now() < deadline) {
+    const auto status = service.Poll(*request);
+    if (!status || status->result) {
+      return false;
+    }
+    if (status->phase == Engine::PrismNdfInferencePhase::Failed) {
+      const auto& timing = status->timing;
+      return timing.stages.size() == 1 && timing.stages.front().phase == Engine::PrismNdfInferencePhase::Tokenizing &&
+             timing.totalMilliseconds == timing.stages.front().milliseconds;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  return false;
 }
 
 } // namespace
@@ -57,9 +97,13 @@ auto Run(int argc, char** argv) -> int {
       return 1;
     }
     if (status->phase == Engine::PrismNdfInferencePhase::Completed) {
-      if (!status->result || status->prompt != prompt || !status->directional ||
-          status->modelProvenance.empty() || !IsFinitePayload(*status->result)) {
+      if (!status->result || status->prompt != prompt || !status->directional || status->modelProvenance.empty() ||
+          !IsFinitePayload(*status->result)) {
         std::cerr << "Packaged PRISM generation returned incomplete or invalid material data\n";
+        return 1;
+      }
+      if (!HasCompleteTiming(status->timing) || !CheckFailedRequestTiming(service, *request)) {
+        std::cerr << "Packaged PRISM generation returned incorrect or stale stage timings\n";
         return 1;
       }
       Engine::SceneDocument document;
@@ -102,6 +146,8 @@ auto Run(int argc, char** argv) -> int {
       std::cout << "Packaged PRISM inference generated a finite 45-term, 16384-residual payload; normalization="
                 << status->result->normalization << ", provenance=" << status->modelProvenance
                 << "; material save/reload retained coefficients, residuals, prompt, and model provenance\n";
+      std::cout << "PRISM timings verified across six stages (" << status->timing.totalMilliseconds
+                << " ms total) and a subsequent failed request\n";
       return 0;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(100));

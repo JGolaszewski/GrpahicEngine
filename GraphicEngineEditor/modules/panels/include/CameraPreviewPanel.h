@@ -64,6 +64,7 @@ private:
   Engine::EntityHandle m_Camera = Engine::InvalidEntityHandle;
   uint32_t m_ImageWidth = 0;
   uint32_t m_ImageHeight = 0;
+  std::optional<Engine::GpuRenderTiming> m_GpuTiming;
   std::string m_Status = "Click a selected camera preview to open the viewer.";
   std::string m_ExportMessage;
   std::string m_ExportFormat;

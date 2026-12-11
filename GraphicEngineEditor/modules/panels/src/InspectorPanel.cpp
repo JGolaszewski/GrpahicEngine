@@ -44,6 +44,8 @@ auto PrismPhaseLabel(Engine::PrismNdfInferencePhase phase) -> const char* {
     return "Decoding NDF";
   case Engine::PrismNdfInferencePhase::Fitting:
     return "Fitting Zernike coefficients";
+  case Engine::PrismNdfInferencePhase::Normalizing:
+    return "Normalizing projected energy";
   case Engine::PrismNdfInferencePhase::Completed:
     return "Complete";
   case Engine::PrismNdfInferencePhase::Failed:
@@ -144,7 +146,9 @@ void InspectorPanel::PollPrismGeneration() {
   if (!status) {
     return;
   }
-  m_PrismStatus = *status;
+  if (m_PrismStatus && m_PrismStatus->requestId == status->requestId) {
+    m_PrismStatus = *status;
+  }
   const bool terminal = status->phase == Engine::PrismNdfInferencePhase::Completed ||
                         status->phase == Engine::PrismNdfInferencePhase::Failed ||
                         status->phase == Engine::PrismNdfInferencePhase::Cancelled;
@@ -363,6 +367,29 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
     const bool succeeded = m_PrismStatus->phase != Engine::PrismNdfInferencePhase::Failed;
     ImGui::TextColored(succeeded ? ImVec4(0.45F, 0.85F, 0.5F, 1.0F) : ImVec4(0.95F, 0.4F, 0.35F, 1.0F), "%s",
                        m_PrismStatus->message.c_str());
+  }
+  if (m_PrismStatus && !m_PrismStatus->timing.stages.empty()) {
+    const auto& timing = m_PrismStatus->timing;
+    const char* label = m_PrismStatus->phase == Engine::PrismNdfInferencePhase::Completed
+                            ? "Generation time"
+                            : "Completed generation stages";
+    if (ImGui::TreeNodeEx("PrismGenerationTiming", ImGuiTreeNodeFlags_DefaultOpen, "%s %.3f ms", label,
+                          timing.totalMilliseconds)) {
+      if (ImGui::BeginTable("PrismGenerationStages", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("Stage");
+        ImGui::TableSetupColumn("Time (ms)", ImGuiTableColumnFlags_WidthFixed);
+        ImGui::TableHeadersRow();
+        for (const auto& stage : timing.stages) {
+          ImGui::TableNextRow();
+          ImGui::TableSetColumnIndex(0);
+          ImGui::TextUnformatted(PrismPhaseLabel(stage.phase));
+          ImGui::TableSetColumnIndex(1);
+          ImGui::Text("%.3f", stage.milliseconds);
+        }
+        ImGui::EndTable();
+      }
+      ImGui::TreePop();
+    }
   }
 
   if (!m_PrismPreview) {

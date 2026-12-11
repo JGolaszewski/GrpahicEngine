@@ -4,6 +4,8 @@ Select a mesh with a reusable material asset and choose **PRISM generated NDF** 
 
 Generation produces an inline NDF heatmap and a lit-sphere preview. Both are derived from the preview payload and do not change the assigned material or asset. **Cancel generation** requests cancellation and ignores a late result if the selection changed. **Discard preview** drops the preview while retaining the material's current saved payload.
 
+The **Generation time** breakdown shows elapsed milliseconds for prompt tokenization, text encoding, latent retrieval, NDF decoding, Zernike fitting, and projected-energy normalization. Rows appear as stages finish. The total sums those stages and excludes queue time, model and tokenizer startup, Inspector preview drawing, and applying or saving the material. Failed or cancelled requests show a subtotal for the stages they finished.
+
 **Apply to material** is the only operation that commits a generated preview. It saves the material document first, then updates every scene mesh using that shared material and records one undo step. A failed save or shared-user update rolls back the asset and scene copies and leaves the command history unchanged. Undo and redo save and propagate the corresponding complete material document. If the selected entity or material differs from the request's origin, Apply is rejected as stale.
 
 The model runtime is optional. Builds without it keep ordinary material rendering and saved PRISM payloads available, while the Inspector reports that generation is unavailable.

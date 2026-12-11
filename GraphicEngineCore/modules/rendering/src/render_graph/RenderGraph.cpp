@@ -1,4 +1,5 @@
 #include "rendering/src/render_graph/RenderGraph.h"
+#include "rendering/src/render_graph/GpuRenderTimingCapture.h"
 
 #include <algorithm>
 #include <queue>
@@ -351,7 +352,7 @@ void RenderGraph::ReleaseResourcesAtPassEnd(uint32_t passIndex, nvrhi::ICommandL
   }
 }
 
-auto RenderGraph::Execute(nvrhi::ICommandList* cmd) -> bool {
+auto RenderGraph::Execute(nvrhi::ICommandList* cmd, GpuRenderTimingCapture* timing) -> bool {
   if ((cmd == nullptr) || !m_Compiled) {
     m_LastError = "Cannot execute a null command list or an uncompiled graph";
     return false;
@@ -360,10 +361,21 @@ auto RenderGraph::Execute(nvrhi::ICommandList* cmd) -> bool {
   FrameBlackboard& blackboard = m_FrameContext.GetBlackboard();
   const float deltaTime = blackboard.Get<float>("DeltaTime", 0.016F);
   RenderContext context(m_Device.Get(), &m_Registry, &m_FrameContext, deltaTime);
+  if (timing != nullptr) {
+    std::vector<std::string> stageNames;
+    stageNames.reserve(m_Nodes.size());
+    for (const RGPassNode& node : m_Nodes) {
+      stageNames.push_back(node.pass->GetTimingLabel());
+    }
+    timing->Begin(cmd, std::move(stageNames));
+  }
 
   for (uint32_t passIndex = 0; passIndex < m_Nodes.size(); ++passIndex) {
     if (!AcquireTransientResources(passIndex)) {
       return false;
+    }
+    if (timing != nullptr) {
+      timing->MarkStage(passIndex);
     }
     TrackImportedResources(passIndex, cmd);
     ApplyAccessStates(passIndex, cmd);

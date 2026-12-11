@@ -53,6 +53,12 @@ struct ShadowSettings {
   uint32_t MaxShadowCastersPerScene = Engine::MaxShadowedLights; ///< Maximum shadow-casting lights per scene.
 };
 
+/// Controls GPU timestamp collection for an individual final render.
+enum class FinalRenderTiming {
+  Disabled, ///< Omit per-stage timing queries.
+  Enabled   ///< Collect GPU timings for the camera's render graph when supported.
+};
+
 /// Coordinates frame rendering, resource management, and render graph execution.
 class ENGINE_API RenderSystem {
 public:
@@ -140,12 +146,14 @@ public:
   /// @param environment Per-view environment source and intensity.
   /// @param cameraPostProcessing Camera lighting settings and ordered GPU color effects for the authored camera.
   /// @param ambientLightOverride Optional camera ambient-light override; absent inherits the scene setting.
+  /// @param timing Whether to collect GPU timestamps for the camera render graph.
   Engine::Result<FinalRenderTicket>
   BeginFinalRender(Engine::Scene& scene, const ::Engine::Renderer::CameraView& camera, uint32_t width, uint32_t height,
                    const Engine::FinalColorPostProcess& postProcess = {},
                    const Engine::EnvironmentLightingSettings& environment = {},
                    const Engine::Ecs::CameraPostProcessing& cameraPostProcessing = {},
-                   std::optional<Engine::AmbientLightSettings> ambientLightOverride = std::nullopt);
+                   std::optional<Engine::AmbientLightSettings> ambientLightOverride = std::nullopt,
+                   FinalRenderTiming timing = FinalRenderTiming::Disabled);
   /// Poll a submitted final render without blocking. An empty optional means
   /// the GPU copy has not completed; the ticket is consumed on output or error.
   Engine::Result<std::optional<Engine::RenderOutput>> PollFinalRender(FinalRenderTicket ticket);
@@ -164,13 +172,15 @@ public:
   /// @param environment Per-view environment source and intensity.
   /// @param cameraPostProcessing Ordered GPU effects configured for the authored camera.
   /// @param ambientLightOverride Optional camera ambient-light override; absent inherits the scene setting.
+  /// @param timing Whether to collect GPU timestamps for the camera render graph.
   /// @return CPU-owned AOV output, or an error when rendering or readback fails.
   Engine::Result<Engine::RenderOutput>
   RenderFinal(Engine::Scene& scene, const ::Engine::Renderer::CameraView& camera, uint32_t width, uint32_t height,
               const Engine::FinalColorPostProcess& postProcess = {},
               const Engine::EnvironmentLightingSettings& environment = {},
               const Engine::Ecs::CameraPostProcessing& cameraPostProcessing = {},
-              std::optional<Engine::AmbientLightSettings> ambientLightOverride = std::nullopt);
+              std::optional<Engine::AmbientLightSettings> ambientLightOverride = std::nullopt,
+              FinalRenderTiming timing = FinalRenderTiming::Disabled);
   /// Creates a built-in primitive and registers it for scene rendering.
   /// @param shape Primitive shape to create.
   /// @param material Material applied to the primitive.

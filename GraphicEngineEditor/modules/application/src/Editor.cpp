@@ -285,7 +285,8 @@ void Editor::OnInit() {
           return std::unexpected(request.error());
         }
         return GetRenderSystem()->RenderFinal(*m_ActiveScene, request->View, request->Width, request->Height, {}, {},
-                                              request->PostProcessing, request->AmbientLightOverride);
+                                              request->PostProcessing, request->AmbientLightOverride,
+                                              Engine::FinalRenderTiming::Enabled);
       },
       [this](uint32_t width, uint32_t height, std::span<const uint8_t> pixels) -> bool {
         return m_UiIntegration.SetCameraPreview(width, height, pixels);
