@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace Engine {
 
@@ -24,7 +25,20 @@ enum class PrismNdfInferencePhase : uint8_t {
   Fitting,
   Completed,
   Failed,
-  Cancelled
+  Cancelled,
+  Normalizing ///< Computing projected-energy normalization for the generated payload.
+};
+
+/// Elapsed wall-clock time for a successfully finished inference stage.
+struct PrismNdfInferenceStageTiming {
+  PrismNdfInferencePhase phase; ///< The finished generation stage.
+  double milliseconds = 0.0;    ///< Worker elapsed time in milliseconds.
+};
+
+/// Per-request generation work, excluding queue time and runtime initialization.
+struct PrismNdfInferenceTiming {
+  double totalMilliseconds = 0.0;                   ///< Sum of the finished stages in milliseconds.
+  std::vector<PrismNdfInferenceStageTiming> stages; ///< Finished stages in execution order.
 };
 
 /// Immutable snapshot copied from the service completion queue.
@@ -37,6 +51,7 @@ struct PrismNdfInferenceStatus {
   std::string prompt;
   bool directional = false;
   std::string modelProvenance;
+  PrismNdfInferenceTiming timing; ///< Timing accumulated by this request, including partial results.
 };
 
 /// Paths to the bundled model directory and embedded Python runtime.
