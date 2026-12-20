@@ -114,6 +114,19 @@ TEST(PrismNdfMathTests, ResidualMaskClampAndNormalizationMatchIndependentDoubleR
   EXPECT_DOUBLE_EQ(compose(0.0, 0.25, 0.0, normalization), 0.0);
 }
 
+TEST(PrismNdfMathTests, V11BaseActivationOccursBeforeSignedResidual) {
+  Engine::PrismNdfData legacy;
+  legacy.zernikeCoefficients[0] = -1.0F;
+  legacy.residuals.assign(Engine::PrismNdfSampleCount, 0.25F);
+  legacy.horizonFade = false;
+  const auto mips = Engine::Renderer::BuildPrismNdfResidualMipChain(legacy.residuals);
+  const float legacyValue = Engine::Renderer::EvaluatePrismNdfPreview(legacy, mips, 0.0F, 0.0F, 1.0F, 1.0F);
+  legacy.baseNonnegative = true;
+  const float v11Value = Engine::Renderer::EvaluatePrismNdfPreview(legacy, mips, 0.0F, 0.0F, 1.0F, 1.0F);
+  EXPECT_FLOAT_EQ(legacyValue, 0.0F);
+  EXPECT_NEAR(v11Value, 0.25F, 1.0e-6F);
+}
+
 TEST(PrismNdfMathTests, LeastSquaresCoefficientsAndSignedResidualReconstructEverySample) {
   std::array<float, Engine::PrismNdfSampleCount> grid{};
   for (uint32_t row = 0; row < Engine::PrismNdfGridSize; ++row) {

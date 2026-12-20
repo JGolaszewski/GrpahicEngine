@@ -11,9 +11,11 @@ For `x² + y² <= 1`, the basis is evaluated as
 `P_k^(0,|m|)(2r² - 1) * component((x + iy)^|m|)`, where
 `k = (n - |m|) / 2`. The Jacobi polynomial is computed by recurrence. This
 avoids factorials, multinomial evaluation, `atan2`, and trigonometric functions
-in the pixel path. `PrismZernikeNdf` accumulates the linear combination, adds
-the caller-sampled **signed** residual, clamps the sum at zero, masks outside
-the unit disk, and multiplies by the supplied projected-energy normalization.
+in the pixel path. `PrismZernikeNdf` optionally clamps the coefficient basis
+before adding the caller-sampled **signed** residual (the v1.1 model contract),
+then clamps the sum at zero, masks outside the unit disk, and multiplies by the
+supplied projected-energy normalization. Legacy least-squares payloads keep the
+unclamped-basis interpretation.
 The caller owns residual texture sampling and must use identical coordinates,
 filtering, coefficient order, residual sign, and normalization in both material
 shader variants.
@@ -38,8 +40,10 @@ eight levels, 128x128 through 1x1, formed by averaging signed 2x2 footprints.
 When mipmapping is enabled, direct and environment residual samples use screen-space
 gradients with the mipmapped anisotropic sampler (8x maximum); disabling it selects level zero. Each
 residual lookup still uses one hardware texture sample. Horizon fade multiplies
-only the signed residual by `smoothstep(0, 0.1, saturate(dot(N,V)))`; the coefficient
-basis and normalization path are unchanged.
+only the signed residual by `smoothstep(0, 0.1, saturate(dot(N,V)))`.
+Bit 4 marks payloads whose coefficient base is nonnegative before residual
+addition. The flag is persisted with the generated NDF and defaults off for
+existing payloads.
 
 The GPU returns zero from PRISM environment specular when `N·V <= 1e-6`,
 matching the direct BRDF hemisphere guard. The Inspector heatmap has an explicit

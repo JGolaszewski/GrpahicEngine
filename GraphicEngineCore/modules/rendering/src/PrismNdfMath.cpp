@@ -248,6 +248,9 @@ auto EvaluatePrismNdfPreview(const PrismNdfData& data, const std::vector<std::ve
   for (uint32_t index = 0; index < PrismNdfCoefficientCount; ++index) {
     value += static_cast<double>(data.zernikeCoefficients[index]) * EvaluatePrismZernikeBasis(index, x, y);
   }
+  if (data.baseNonnegative) {
+    value = (std::max)(0.0, value);
+  }
   const auto uv = MapPreviewResidualUv(data, x, y);
   const auto uvX = MapPreviewResidualUv(data, x + footprint, y);
   const auto uvY = MapPreviewResidualUv(data, x, y + footprint);

@@ -42,8 +42,8 @@ auto PrismPhaseLabel(Engine::PrismNdfInferencePhase phase) -> const char* {
     return "Retrieving model features";
   case Engine::PrismNdfInferencePhase::Decoding:
     return "Decoding NDF";
-  case Engine::PrismNdfInferencePhase::Fitting:
-    return "Fitting Zernike coefficients";
+  case Engine::PrismNdfInferencePhase::Reconstructing:
+    return "Reconstructing NDF components";
   case Engine::PrismNdfInferencePhase::Normalizing:
     return "Normalizing projected energy";
   case Engine::PrismNdfInferencePhase::Completed:

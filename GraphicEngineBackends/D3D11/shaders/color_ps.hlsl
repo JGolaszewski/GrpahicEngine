@@ -405,7 +405,8 @@ PS_OUTPUT main_ps(VS_OUTPUT input, bool isFrontFace : SV_IsFrontFace)
                     : g_NdfResidual.SampleLevel(g_NdfResidualSampler, residualUv, 0.0f);
                 if (((uint)g_NdfParams.z & 2u) != 0u) residual *= smoothstep(0.0f, 0.1f, query.NoV);
             }
-            const float distribution = PrismZernikeNdf(ndfCoord, g_NdfCoefficients, residual, g_NdfParams.x);
+            const float distribution = PrismZernikeNdf(ndfCoord, g_NdfCoefficients, residual, g_NdfParams.x,
+                ((uint)g_NdfParams.z & 16u) != 0u);
             EvaluateMicrofacetBrdfComponents(query, brdfBaseColor, brdfMetallic, brdfF0, alpha,
                 distribution, diffuseFresnelWeight, diffuseBrdf, specularBrdf);
         }

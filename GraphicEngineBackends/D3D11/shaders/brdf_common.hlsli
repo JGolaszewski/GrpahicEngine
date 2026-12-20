@@ -72,7 +72,7 @@ float PrismZernikeBasis(uint n, int signedM, float2 diskCoord)
 }
 
 float PrismZernikeNdf(float2 diskCoord, float4 packedCoefficients[12], float signedResidual,
-    float normalization)
+    float normalization, bool clampBaseNonnegative)
 {
     float base = 0.0f;
     uint coefficientIndex = 0u;
@@ -88,6 +88,7 @@ float PrismZernikeNdf(float2 diskCoord, float4 packedCoefficients[12], float sig
         }
     }
 
+    if (clampBaseNonnegative) base = max(base, 0.0f);
     const float diskMask = dot(diskCoord, diskCoord) <= 1.0f ? 1.0f : 0.0f;
     return max(base + signedResidual, 0.0f) * diskMask * normalization;
 }

@@ -6,6 +6,7 @@ struct PrismNdfCase
     float2 diskCoord;
     float residual;
     float normalization;
+    uint clampBaseNonnegative;
 };
 
 StructuredBuffer<PrismNdfCase> g_Cases : register(t0);
@@ -24,5 +25,6 @@ void main_cs(uint3 dispatchThreadId : SV_DispatchThreadID)
 
     const PrismNdfCase testCase = g_Cases[dispatchThreadId.x];
     g_Results[dispatchThreadId.x] = PrismZernikeNdf(
-        testCase.diskCoord, testCase.coefficients, testCase.residual, testCase.normalization);
+        testCase.diskCoord, testCase.coefficients, testCase.residual, testCase.normalization,
+        testCase.clampBaseNonnegative != 0u);
 }

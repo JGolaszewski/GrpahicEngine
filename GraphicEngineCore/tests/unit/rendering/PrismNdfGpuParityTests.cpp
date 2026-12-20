@@ -43,8 +43,9 @@ struct GpuCase {
   float y = 0.0F;
   float residual = 0.0F;
   float normalization = 1.0F;
+  uint32_t clampBaseNonnegative = 0;
 };
-static_assert(sizeof(GpuCase) == 208);
+static_assert(sizeof(GpuCase) == 212);
 
 auto Factorial(uint32_t value) -> double {
   double result = 1.0;
@@ -79,6 +80,9 @@ auto Reference(const GpuCase& testCase) -> double {
     for (int32_t m = -static_cast<int32_t>(n); m <= static_cast<int32_t>(n); m += 2, ++index) {
       base += static_cast<double>(testCase.coefficients[index]) * IndependentBasis(n, m, testCase.x, testCase.y);
     }
+  }
+  if (testCase.clampBaseNonnegative != 0U) {
+    base = std::max(base, 0.0);
   }
   return std::max(base + static_cast<double>(testCase.residual), 0.0) *
          (testCase.x * testCase.x + testCase.y * testCase.y <= 1.0 ? 1.0 : 0.0) *
@@ -289,6 +293,11 @@ TEST(PrismNdfGpuParityTests, NvidiaD3D11MatchesIndependentDoubleReferenceForAllT
   GpuCase residualClamp = signedResidual;
   residualClamp.residual = -2.0F;
   cases.push_back(residualClamp);
+  GpuCase activatedBase;
+  activatedBase.coefficients[0] = -1.0F;
+  activatedBase.residual = 0.25F;
+  activatedBase.clampBaseNonnegative = 1U;
+  cases.push_back(activatedBase);
   GpuCase exteriorResidual = signedResidual;
   exteriorResidual.x = 1.01F;
   exteriorResidual.residual = 5.0F;

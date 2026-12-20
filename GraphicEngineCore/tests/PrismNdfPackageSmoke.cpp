@@ -17,7 +17,7 @@
 namespace {
 
 auto IsFinitePayload(const Engine::PrismNdfData& payload) -> bool {
-  return std::isfinite(payload.normalization) && payload.normalization > 0.0F &&
+  return payload.baseNonnegative && std::isfinite(payload.normalization) && payload.normalization > 0.0F &&
          payload.residuals.size() == Engine::PrismNdfSampleCount &&
          std::ranges::all_of(payload.zernikeCoefficients, [](float value) { return std::isfinite(value); }) &&
          std::ranges::all_of(payload.residuals, [](float value) { return std::isfinite(value); });
@@ -26,7 +26,7 @@ auto IsFinitePayload(const Engine::PrismNdfData& payload) -> bool {
 auto HasCompleteTiming(const Engine::PrismNdfInferenceTiming& timing) -> bool {
   using Phase = Engine::PrismNdfInferencePhase;
   constexpr std::array expected{Phase::Tokenizing, Phase::Encoding, Phase::Retrieving,
-                                Phase::Decoding,   Phase::Fitting,  Phase::Normalizing};
+                                Phase::Decoding,   Phase::Reconstructing, Phase::Normalizing};
   if (timing.stages.size() != expected.size()) {
     return false;
   }
@@ -143,7 +143,8 @@ auto Run(int argc, char** argv) -> int {
         std::cerr << "Generated PRISM payload changed during material save/reload\n";
         return 1;
       }
-      std::cout << "Packaged PRISM inference generated a finite 45-term, 16384-residual payload; normalization="
+      std::cout << "Packaged PRISM v1.1 inference generated direct 45-term coefficients and 16384 residual samples; "
+                   "normalization="
                 << status->result->normalization << ", provenance=" << status->modelProvenance
                 << "; material save/reload retained coefficients, residuals, prompt, and model provenance\n";
       std::cout << "PRISM timings verified across six stages (" << status->timing.totalMilliseconds

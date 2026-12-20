@@ -42,6 +42,9 @@ auto BuildNdfDistribution(const PrismNdfData& payload) -> std::array<float, Pris
       for (uint32_t coefficient = 0; coefficient < PrismNdfCoefficientCount; ++coefficient) {
         base += payload.zernikeCoefficients[coefficient] * EvaluatePrismZernikeBasis(coefficient, x, y);
       }
+      if (payload.baseNonnegative) {
+        base = (std::max)(0.0, base);
+      }
       distribution[index] = static_cast<float>(base * payload.normalization);
     }
   }

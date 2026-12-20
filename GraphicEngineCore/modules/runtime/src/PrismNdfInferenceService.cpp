@@ -1,4 +1,5 @@
 #include "runtime/include/PrismNdfInferenceService.h"
+#include "PrismNdfInferenceComponents.h"
 
 #include "PrismNdfInferenceControls.h"
 #include "rendering/include/renderer/PrismNdfMath.h"
@@ -131,8 +132,8 @@ struct PrismNdfInferenceService::Impl {
     sessionOptions.SetIntraOpNumThreads(0);
     sessionOptions.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
     const auto encoderPath = Options.modelDirectory / "e5_encoder.onnx";
-    const auto predictorPath = Options.modelDirectory / "prism_text_predictor_128.onnx";
-    const auto decoderPath = Options.modelDirectory / "prism_vae_decoder_128.onnx";
+    const auto predictorPath = Options.modelDirectory / "retriever.onnx";
+    const auto decoderPath = Options.modelDirectory / "vae_decoder.onnx";
     models.Encoder = std::make_unique<Ort::Session>(*models.Environment, encoderPath.c_str(), sessionOptions);
     models.Predictor = std::make_unique<Ort::Session>(*models.Environment, predictorPath.c_str(), sessionOptions);
     models.Decoder = std::make_unique<Ort::Session>(*models.Environment, decoderPath.c_str(), sessionOptions);
@@ -141,6 +142,8 @@ struct PrismNdfInferenceService::Impl {
     const std::array<int64_t, 2> controlsShape{1, 7};
     const std::array<int64_t, 2> latentShape{1, 16};
     const std::array<int64_t, 2> gridShape{1, 16384};
+    const std::array<int64_t, 2> coefficientShape{1, 45};
+    const std::array<int64_t, 4> residualShape{1, 1, 128, 128};
     const std::array<TensorContract, 2> encoderInputs{{
         {"input_ids", ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, tokenShape},
         {"attention_mask", ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, tokenShape},
@@ -158,7 +161,9 @@ struct PrismNdfInferenceService::Impl {
     const std::array<TensorContract, 1> decoderInputs{{
         {"latent", ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, latentShape},
     }};
-    const std::array<TensorContract, 1> decoderOutputs{{
+    const std::array<TensorContract, 3> decoderOutputs{{
+        {"zernike_coefficients", ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, coefficientShape},
+        {"residual_grid", ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, residualShape},
         {"ndf_grid_flat", ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, gridShape},
     }};
     ValidateTensors(*models.Encoder, true, encoderInputs);
@@ -501,22 +506,26 @@ struct PrismNdfInferenceService::Impl {
       Ort::Value latentTensor =
           Ort::Value::CreateTensor<float>(memory, latent.data(), latent.size(), latentShape.data(), latentShape.size());
       const char* decoderInputs[] = {"latent"};
-      const char* decoderOutputs[] = {"ndf_grid_flat"};
-      auto decoded = models.Decoder->Run(Ort::RunOptions{nullptr}, decoderInputs, &latentTensor, 1, decoderOutputs, 1);
-      auto grid = TensorFloats(decoded.front(), gridShape, "ndf_grid_flat");
-      if (!advance(PrismNdfInferencePhase::Fitting, 0.9F)) {
+      const char* decoderOutputs[] = {"zernike_coefficients", "residual_grid", "ndf_grid_flat"};
+      auto decoded = models.Decoder->Run(Ort::RunOptions{nullptr}, decoderInputs, &latentTensor, 1, decoderOutputs, 3);
+      const auto coefficients = TensorFloats(decoded.at(0), coefficientShape, "zernike_coefficients");
+      const auto modelResidual = TensorFloats(decoded.at(1), residualShape, "residual_grid");
+      const auto grid = TensorFloats(decoded.at(2), gridShape, "ndf_grid_flat");
+      if (!advance(PrismNdfInferencePhase::Reconstructing, 0.9F)) {
         return;
       }
 
       auto data = std::make_shared<PrismNdfData>();
-      if (!Renderer::FitPrismNdfPayload(grid, *data, error)) {
+      std::vector<float> reconstructed;
+      if (!Runtime::Detail::BuildPrismNdfPayloadFromComponents(coefficients, modelResidual, grid, directional, *data,
+                                                               reconstructed, error)) {
         SetStatus(id, PrismNdfInferencePhase::Failed, 1.0F, std::move(error));
         return;
       }
       if (!advance(PrismNdfInferencePhase::Normalizing, 0.97F)) {
         return;
       }
-      if (!Renderer::ComputePrismProjectedEnergyNormalization(grid, data->normalization, error)) {
+      if (!Renderer::ComputePrismProjectedEnergyNormalization(reconstructed, data->normalization, error)) {
         SetStatus(id, PrismNdfInferencePhase::Failed, 1.0F, std::move(error));
         return;
       }
@@ -617,11 +626,9 @@ auto PrismNdfInferenceService::Start(std::string_view promptText, bool direction
       m_Impl->Options.tokenizerWorker,
       m_Impl->Options.modelDirectory / "e5_encoder.onnx",
       m_Impl->Options.modelDirectory / "e5_encoder.onnx.data",
-      m_Impl->Options.modelDirectory / "prism_text_predictor_128.onnx",
-      m_Impl->Options.modelDirectory / "prism_text_predictor_128.onnx.data",
+      m_Impl->Options.modelDirectory / "retriever.onnx",
       m_Impl->Options.modelDirectory / "retriever.onnx.data",
-      m_Impl->Options.modelDirectory / "prism_vae_decoder_128.onnx",
-      m_Impl->Options.modelDirectory / "prism_vae_decoder_128.onnx.data",
+      m_Impl->Options.modelDirectory / "vae_decoder.onnx",
       m_Impl->Options.modelDirectory / "vae_decoder.onnx.data",
   };
   std::ostringstream missingAssets;
@@ -668,10 +675,11 @@ auto PrismNdfInferenceService::Start(std::string_view promptText, bool direction
                                                {},
                                                prompt,
                                                directional,
-                                               "PRISM 128x128 release prism-onnx-128x128-v1.0.0; "
+                                               "PRISM 128x128 release prism-onnx-v1.1.0 (component decoder); "
                                                "E5 encoder release e5-onnx-v1.0.0 revision "
                                                "f169b11e22de13617baa190a028a32f3493550b6; "
-                                               "decoder output ndf_grid_flat float32[1,16384]",
+                                               "decoder outputs zernike_coefficients float32[1,45], residual_grid float32[1,1,128,128], "
+                                               "ndf_grid_flat float32[1,16384]",
                                                {}};
   m_Impl->Pending.emplace(id, std::pair{std::move(prompt), directional});
   m_Impl->Wake.notify_one();

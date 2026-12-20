@@ -233,7 +233,7 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
   std::vector<std::string> warnings;
   KnownKeys(value,
             {"gridSize", "degree", "dataVersion", "directional", "prompt", "modelVersion", "exporterVersion",
-             "normalization", "zernikeCoefficients", "residuals", "residualsEnabled", "residualFilter", "horizonFade",
+             "normalization", "zernikeCoefficients", "residuals", "baseNonnegative", "residualsEnabled", "residualFilter", "horizonFade",
              "mipmappedResiduals", "equalAngleResiduals"},
             warnings, "generatedNdf");
   for (const char* required :
@@ -282,9 +282,16 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
     }
     serializedResiduals.push_back(static_cast<float>(number));
   }
-  if (generated.gridSize == PrismNdfGridSize && generated.dataVersion == PrismNdfDataVersion &&
+  if (generated.gridSize == PrismNdfGridSize && generated.dataVersion >= 2 &&
+      generated.dataVersion <= PrismNdfDataVersion &&
       serializedResiduals.size() == PrismNdfSampleCount) {
     generated.data.residuals = std::move(serializedResiduals);
+    // Version 2 stored an unclamped fitted polynomial. Preserve that behavior
+    // when upgrading it to the version 3 payload contract.
+    if (generated.dataVersion == 2) {
+      generated.data.baseNonnegative = false;
+      generated.dataVersion = PrismNdfDataVersion;
+    }
   } else if (generated.gridSize == 64 && generated.dataVersion == 1 && serializedResiduals.size() == size_t{64} * 64 &&
              PrismNdfGridSize != 64) {
     // Schema-v9 assets stored the residual over a 64x64 grid. Preserve those
@@ -345,6 +352,13 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
       return false;
     }
     generated.data.residualsEnabled = value.at("residualsEnabled").get<bool>();
+  }
+  if (value.contains("baseNonnegative")) {
+    if (!value.at("baseNonnegative").is_boolean()) {
+      error = "generatedNdf.baseNonnegative must be a boolean";
+      return false;
+    }
+    generated.data.baseNonnegative = value.at("baseNonnegative").get<bool>();
   }
   if (value.contains("residualFilter")) {
     if (!value.at("residualFilter").is_string()) {
@@ -681,6 +695,7 @@ auto MaterialJson(const SceneMaterialDocument& material) -> Json {
                               {"modelVersion", generated.modelVersion},
                               {"exporterVersion", generated.exporterVersion},
                               {"normalization", generated.data.normalization},
+                              {"baseNonnegative", generated.data.baseNonnegative},
                               {"zernikeCoefficients", generated.data.zernikeCoefficients},
                               {"residuals", generated.data.residuals},
                               {"residualsEnabled", generated.data.residualsEnabled},
