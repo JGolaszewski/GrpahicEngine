@@ -4,8 +4,6 @@
 #include "rendering/include/renderer/RenderResources.h"
 #include "runtime/include/LogMacros.h"
 #include <algorithm>
-#include <cmath>
-#include <numbers>
 #include <utility>
 
 namespace Engine::Renderer {
@@ -58,7 +56,7 @@ auto PrimitiveMeshBuilder::Build() -> std::optional<::Engine::Renderer::Submesh>
   } else if (m_Shape == Shape::Cone) {
     PrimitiveMeshGeometry::GenerateConeData(vertices, indices, m_ConeSegments);
   } else if (m_Shape == Shape::Sphere) {
-    GenerateSphereData(vertices, indices, m_SphereStacks, m_SphereSlices);
+    PrimitiveMeshGeometry::GenerateSphereData(vertices, indices, m_SphereStacks, m_SphereSlices);
   } else if (m_Shape == Shape::Plane) {
     GeneratePlaneData(vertices, indices);
   } else {
@@ -128,52 +126,6 @@ void PrimitiveMeshBuilder::GenerateCubeData(std::vector<::Engine::Renderer::Vert
     outIndices.push_back(offset + 0);
     outIndices.push_back(offset + 2);
     outIndices.push_back(offset + 3);
-  }
-}
-
-void PrimitiveMeshBuilder::GenerateSphereData(std::vector<::Engine::Renderer::Vertex>& outVertices,
-                                              std::vector<uint32_t>& outIndices, uint32_t stacks, uint32_t slices) {
-  outVertices.clear();
-  outIndices.clear();
-
-  constexpr float pi = std::numbers::pi_v<float>;
-  constexpr float twoPi = 6.2831853071795864769F;
-
-  for (uint32_t stack = 0; stack <= stacks; ++stack) {
-    const float v = static_cast<float>(stack) / static_cast<float>(stacks);
-    const float phi = v * pi;
-
-    const float y = std::cos(phi);
-    const float r = std::sin(phi);
-
-    for (uint32_t slice = 0; slice <= slices; ++slice) {
-      const float u = static_cast<float>(slice) / static_cast<float>(slices);
-      const float theta = u * twoPi;
-
-      const float x = r * std::cos(theta);
-      const float z = r * std::sin(theta);
-
-      // UV Sphere Map
-      outVertices.push_back({{x, y, z}, {x, y, z}, {u, v}});
-    }
-  }
-
-  const uint32_t ringVertexCount = slices + 1;
-  for (uint32_t stack = 0; stack < stacks; ++stack) {
-    for (uint32_t slice = 0; slice < slices; ++slice) {
-      const uint32_t i0 = (stack * ringVertexCount) + slice;
-      const uint32_t i1 = i0 + 1;
-      const uint32_t i2 = i0 + ringVertexCount;
-      const uint32_t i3 = i2 + 1;
-
-      outIndices.push_back(i0);
-      outIndices.push_back(i1);
-      outIndices.push_back(i2);
-
-      outIndices.push_back(i1);
-      outIndices.push_back(i3);
-      outIndices.push_back(i2);
-    }
   }
 }
 
