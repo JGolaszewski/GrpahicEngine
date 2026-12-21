@@ -152,3 +152,16 @@ material bitangent as the orientation reference when the tangent projection dege
 PRISM IBL uses a deterministic golden-angle pattern in the material frame. Identical shading inputs now use the same
 quadrature points across pixels. This removes variation from the screen-space phase hash. Narrow lobes or sharp
 environment lighting can still exhibit finite-sample error and should be compared against high-sample references.
+
+## Comparing PRISM render regressions
+
+Save one generated material per prediction and reuse it across builds. Record the engine commit, model provenance,
+camera, resolution, mesh, material roughness and metallic, residual mode, filter, environment, light and GPU driver.
+Export the linear specular-lighting, diffuse-lighting and world-normal AOVs to EXR. Save one capture with the
+environment off and a second with direct lights off. A composite PNG cannot identify which lighting path changed.
+
+For a tangent-frame check, compare a directional prediction, a rotationally isotropic prediction and analytical GGX
+on the same sphere. Inspect world normals around the old positive and negative X singularities, the UV seam and
+both poles. Test both a flat normal texture and a strong normal map. For grazing response, move V and L independently,
+then together on the same and opposite azimuths. Use matching incident radiance and report linear specular values
+and the peak location. Keep a second material with residuals disabled to distinguish basis and residual effects.
