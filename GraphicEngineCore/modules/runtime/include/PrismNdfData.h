@@ -1,7 +1,10 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace Engine {
@@ -31,5 +34,30 @@ struct PrismNdfData {
   bool filterDecodedNdf = false;  ///< Applies disk-aware smoothing to the selected reconstructed distribution.
   auto operator==(const PrismNdfData& other) const noexcept -> bool = default;
 };
+
+/// Checks the common serialized and programmatic storage contract before CPU or GPU evaluation.
+inline auto HasValidPrismNdfStorage(const PrismNdfData& data) noexcept -> bool {
+  if (data.residuals.size() != PrismNdfSampleCount || !std::isfinite(data.normalization) ||
+      data.normalization <= 0.0F) {
+    return false;
+  }
+  double basisBound = 0.0;
+  for (const float coefficient : data.zernikeCoefficients) {
+    if (!std::isfinite(coefficient)) {
+      return false;
+    }
+    basisBound += std::abs(static_cast<double>(coefficient));
+  }
+  double residualBound = 0.0;
+  for (const float residual : data.residuals) {
+    if (!std::isfinite(residual)) {
+      return false;
+    }
+    residualBound = (std::max)(residualBound, std::abs(static_cast<double>(residual)));
+  }
+  // Leave headroom for intermediate arithmetic when constructing mip levels and evaluating the basis.
+  constexpr double maxWorkingValue = static_cast<double>((std::numeric_limits<float>::max)()) / 8.0;
+  return (basisBound + residualBound) * (std::max)(1.0, static_cast<double>(data.normalization)) < maxWorkingValue;
+}
 
 } // namespace Engine

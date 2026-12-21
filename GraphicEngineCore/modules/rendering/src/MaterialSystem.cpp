@@ -302,7 +302,8 @@ auto MaterialSystem::GetFallbackColorTexture() const -> nvrhi::TextureHandle {
 }
 
 auto MaterialSystem::CreateMaterial(const MaterialProperties& properties) -> std::shared_ptr<Material> {
-  if (properties.GeneratedNdf && properties.GeneratedNdf->residuals.size() != PrismNdfSampleCount) {
+  if ((properties.Model == BrdfModel::PrismNdf) != static_cast<bool>(properties.GeneratedNdf) ||
+      (properties.GeneratedNdf && !HasValidPrismNdfStorage(*properties.GeneratedNdf))) {
     return nullptr;
   }
   auto material = std::make_shared<Material>(m_NextMaterialID++);

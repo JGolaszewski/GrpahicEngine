@@ -386,13 +386,8 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
       *option = value.at(key).get<bool>();
     }
   }
-  const bool finiteCoefficients =
-      std::ranges::all_of(generated.data.zernikeCoefficients, [](float sample) { return std::isfinite(sample); });
-  const bool finiteResiduals =
-      std::ranges::all_of(generated.data.residuals, [](float sample) { return std::isfinite(sample); });
-  if (generated.gridSize != PrismNdfGridSize || generated.data.residuals.size() != PrismNdfSampleCount ||
-      generated.degree != PrismNdfDegree || generated.dataVersion != PrismNdfDataVersion || !finiteCoefficients ||
-      !finiteResiduals || !std::isfinite(generated.data.normalization) || generated.data.normalization <= 0.0F) {
+  if (generated.gridSize != PrismNdfGridSize || generated.degree != PrismNdfDegree ||
+      generated.dataVersion != PrismNdfDataVersion || !HasValidPrismNdfStorage(generated.data)) {
     error = "generatedNdf has unsupported dimensions/version or non-finite data";
     return false;
   }
@@ -591,12 +586,8 @@ auto IsValidMaterial(const SceneMaterialDocument& material) -> bool {
       material.generatedNdf.has_value() == (material.brdfModel == "prismNdf") &&
       (!material.generatedNdf ||
        (material.generatedNdf->gridSize == PrismNdfGridSize &&
-        material.generatedNdf->data.residuals.size() == PrismNdfSampleCount &&
         material.generatedNdf->degree == PrismNdfDegree && material.generatedNdf->dataVersion == PrismNdfDataVersion &&
-        std::isfinite(material.generatedNdf->data.normalization) && material.generatedNdf->data.normalization > 0.0F &&
-        std::ranges::all_of(material.generatedNdf->data.zernikeCoefficients,
-                            [](float value) { return std::isfinite(value); }) &&
-        std::ranges::all_of(material.generatedNdf->data.residuals, [](float value) { return std::isfinite(value); })));
+        HasValidPrismNdfStorage(material.generatedNdf->data)));
   const bool validWorkflow = material.workflow == "metallicRoughness" || material.workflow == "specularGlossiness";
   if (!validBrdf || !validGeneratedNdf || !validWorkflow ||
       (material.specularMode != "ior" && material.specularMode != "explicitF0") ||
