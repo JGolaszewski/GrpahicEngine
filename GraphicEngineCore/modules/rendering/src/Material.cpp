@@ -83,7 +83,7 @@ float EstimatePrismSmithAlpha(const PrismNdfData& data) {
       const float x = static_cast<float>(radius * std::cos(phi));
       const float y = static_cast<float>(radius * std::sin(phi));
       const double distribution = data.UsesCookedDistribution()
-                                      ? SamplePrismNdfGrid(filtered, x, y)
+                                      ? SamplePrismNdfGrid(filtered, x, y, data.forceIsotropic)
                                       : EvaluatePrismNdfPreview(sampledData, residualLevels, x, y, 1.0F, 1.0F);
       if (std::isfinite(distribution)) {
         normalArea += distribution * radius * std::cos(theta);

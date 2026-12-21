@@ -21,3 +21,6 @@ material's Roughness setting is a separate renderer control.
 
 PRISM generation changes the NDF only. The existing material supplies base color, metallic, Fresnel parameters,
 emission and textures. To compare distributions in rendered metals, keep those properties and the light fixed.
+
+**Enforce rotational isotropy** azimuthally averages the selected NDF and makes its lookup depend only on the
+projected radius. It works with basis-only or full reconstruction without retraining and does not change model data.

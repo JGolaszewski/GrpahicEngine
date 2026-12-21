@@ -36,7 +36,8 @@ ENGINE_API auto TranslatePrismNdfGrid(std::span<const float> grid, const std::ar
 ENGINE_API auto BuildCookedPrismNdf(const PrismNdfData& data) -> std::vector<float>;
 
 /// Samples a cooked projected-disk grid using the decoder node convention.
-ENGINE_API auto SamplePrismNdfGrid(std::span<const float> grid, float x, float y) -> float;
+ENGINE_API auto SamplePrismNdfGrid(std::span<const float> grid, float x, float y,
+                                 bool forceIsotropic = false) -> float;
 
 /// Evaluates one Inspector preview sample using the same residual mapping, filtering, mip, and horizon controls as the
 /// shaders. `footprint` is the disk-space distance to a neighboring preview sample; mipLevels comes from

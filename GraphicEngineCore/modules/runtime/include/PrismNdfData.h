@@ -33,8 +33,9 @@ struct PrismNdfData {
   bool equalAngleResiduals = true; ///< Remaps only the residual lookup radius to equal angular steps.
   bool filterDecodedNdf = false;  ///< Applies disk-aware smoothing to the selected reconstructed distribution.
   std::array<float, 2> centerOffset{}; ///< Source disk translation for non-destructive directional centering.
+  bool forceIsotropic = false; ///< Azimuthally averages the selected reconstruction before rendering.
   [[nodiscard]] auto UsesCookedDistribution() const noexcept -> bool {
-    return filterDecodedNdf || centerOffset[0] != 0.0F || centerOffset[1] != 0.0F;
+    return filterDecodedNdf || forceIsotropic || centerOffset[0] != 0.0F || centerOffset[1] != 0.0F;
   }
   auto operator==(const PrismNdfData& other) const noexcept -> bool = default;
 };

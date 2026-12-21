@@ -306,6 +306,7 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
         m_PrismPreviewDirty = true;
       }
     };
+    drawNdfOption("Enforce rotational isotropy", &Engine::PrismNdfData::forceIsotropic);
     drawNdfOption("Smooth reconstructed NDF", &Engine::PrismNdfData::filterDecodedNdf);
     drawNdfOption("Horizon fade", &Engine::PrismNdfData::horizonFade);
     drawNdfOption("Mipmapped sampling", &Engine::PrismNdfData::mipmappedResiduals);
@@ -415,7 +416,7 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
         const float py = 2.0F * static_cast<float>(y) / static_cast<float>(Engine::PrismNdfGridSize - 1) - 1.0F;
         const size_t index = static_cast<size_t>(y) * Engine::PrismNdfGridSize + x;
         m_PrismPreviewHeatmap[index] = m_PrismPreview->UsesCookedDistribution()
-            ? Engine::Renderer::SamplePrismNdfGrid(filteredGrid, px, py)
+            ? Engine::Renderer::SamplePrismNdfGrid(filteredGrid, px, py, previewData.forceIsotropic)
             : Engine::Renderer::EvaluatePrismNdfPreview(previewData, residualMipChain, px, py,
                   2.0F / static_cast<float>(Engine::PrismNdfGridSize - 1), 1.0F);
         m_PrismPreviewMaximum = (std::max)(m_PrismPreviewMaximum, m_PrismPreviewHeatmap[index]);
@@ -435,7 +436,7 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
         const float nz = std::sqrt(1.0F - radiusSquared);
         const float nDotL = (std::max)(0.0F, nx * light[0] + ny * light[1] + nz * light[2]);
         const float ndf = m_PrismPreview->UsesCookedDistribution()
-            ? Engine::Renderer::SamplePrismNdfGrid(filteredGrid, nx, ny)
+            ? Engine::Renderer::SamplePrismNdfGrid(filteredGrid, nx, ny, previewData.forceIsotropic)
             : Engine::Renderer::EvaluatePrismNdfPreview(previewData, residualMipChain, nx, ny,
                                                                     2.0F / static_cast<float>(sphereSteps), nz);
         const float shaded = (0.06F + 0.94F * nDotL) * (0.12F + 0.88F * ndf / (m_PrismPreviewMaximum + 1.0e-6F));

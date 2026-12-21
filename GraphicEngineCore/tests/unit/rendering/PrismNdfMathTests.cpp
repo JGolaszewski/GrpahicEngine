@@ -338,3 +338,18 @@ TEST(PrismNdfMathTests, CookedFilterUsesTheSelectedReconstructionAndPreservesPro
   }
   EXPECT_FLOAT_EQ(data.residuals[center], 8.0F);
 }
+
+TEST(PrismNdfMathTests, IsotropyOverrideUsesOnlyTheProjectedRadius) {
+  Engine::PrismNdfData data;
+  data.baseNonnegative = true;
+  data.forceIsotropic = true;
+  data.zernikeCoefficients[0] = 1.0F;
+  data.zernikeCoefficients[2] = 0.9F;
+  data.residuals.assign(Engine::PrismNdfSampleCount, 0.0F);
+  const auto grid = Engine::Renderer::BuildCookedPrismNdf(data);
+  ASSERT_EQ(grid.size(), Engine::PrismNdfSampleCount);
+  const float a = Engine::Renderer::SamplePrismNdfGrid(grid, 0.65F, 0.0F, true);
+  const float b = Engine::Renderer::SamplePrismNdfGrid(grid, 0.0F, -0.65F, true);
+  EXPECT_GT(a, 0.0F);
+  EXPECT_FLOAT_EQ(a, b);
+}

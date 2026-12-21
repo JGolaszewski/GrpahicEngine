@@ -277,11 +277,12 @@ auto EvaluatePrismNdfPreview(const PrismNdfData& data, const std::vector<std::ve
   value = (std::max)(0.0, value + residual);
   return static_cast<float>(value * data.normalization);
 }
-auto SamplePrismNdfGrid(std::span<const float> grid, float x, float y) -> float {
+auto SamplePrismNdfGrid(std::span<const float> grid, float x, float y, bool forceIsotropic) -> float {
   if (grid.size() != PrismNdfSampleCount || !std::isfinite(x) || !std::isfinite(y)) {
     return 0.0F;
   }
-  return static_cast<float>(SampleGrid(grid, x, y));
+  return forceIsotropic ? static_cast<float>(SampleGrid(grid, std::hypot(x, y), 0.0))
+                        : static_cast<float>(SampleGrid(grid, x, y));
 }
 
 namespace {
@@ -396,8 +397,46 @@ auto BuildCookedPrismNdf(const PrismNdfData& data) -> std::vector<float> {
   }
   }
   float normalization = 0.0F;
-  std::string error;
-  if (!ComputePrismProjectedEnergyNormalization(filtered, normalization, error)) {
+  if (data.forceIsotropic) {
+    constexpr size_t angularSamples = 256;
+    std::array<double, PrismNdfGridSize> profile{};
+    for (size_t sample = 0; sample < angularSamples; ++sample) {
+      const double angle = (static_cast<double>(sample) + 0.5) * 2.0 * std::numbers::pi / angularSamples;
+      const double x = std::cos(angle);
+      const double y = std::sin(angle);
+      for (size_t bin = 0; bin < profile.size(); ++bin) {
+        const double radius = static_cast<double>(bin) / extent;
+        profile[bin] += SampleGrid(filtered, radius * x, radius * y) / angularSamples;
+      }
+    }
+    for (int row = 0; row < size; ++row) {
+      for (int column = 0; column < size; ++column) {
+        if (inDisk(row, column)) {
+          const double bin = (std::min)(std::hypot(2.0 * column - extent, 2.0 * row - extent),
+                                        static_cast<double>(extent));
+          const auto nearest = static_cast<size_t>(bin);
+          const auto next = (std::min)(nearest + 1U, profile.size() - 1U);
+          filtered[indexOf(row, column)] = static_cast<float>(std::lerp(profile[nearest], profile[next], bin - nearest));
+        }
+      }
+    }
+    double radialIntegral = 0.0;
+    for (uint32_t index = 0; index < RadialQuadratureResolution; ++index) {
+      const double radius = (static_cast<double>(index) + 0.5) / RadialQuadratureResolution;
+      radialIntegral += SampleGrid(filtered, radius, 0.0) * radius;
+    }
+    radialIntegral *= 2.0 * std::numbers::pi / RadialQuadratureResolution;
+    if (radialIntegral <= 1.0e-12 || !std::isfinite(radialIntegral)) {
+      return {};
+    }
+    normalization = static_cast<float>(1.0 / radialIntegral);
+  } else {
+    std::string error;
+    if (!ComputePrismProjectedEnergyNormalization(filtered, normalization, error)) {
+      return {};
+    }
+  }
+  if (!std::isfinite(normalization) || normalization <= 0.0F) {
     return {};
   }
   for (auto& sample : filtered) {

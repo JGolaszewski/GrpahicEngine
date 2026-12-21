@@ -308,7 +308,7 @@ PS_OUTPUT main_ps(VS_OUTPUT input, bool isFrontFace : SV_IsFrontFace)
                 if (((uint)g_NdfParams.z & 48u) != 0u)
                 {
                     const float baseDistribution = g_NdfDistribution.SampleLevel(g_NdfDistributionSampler,
-                        PrismNdfGridUv(ndfCoord * 0.5f + 0.5f), 0.0f);
+                        PrismDistributionUv(ndfCoord), 0.0f);
                     distribution = max(baseDistribution + residual * g_NdfParams.x, 0.0f);
                 }
                 else

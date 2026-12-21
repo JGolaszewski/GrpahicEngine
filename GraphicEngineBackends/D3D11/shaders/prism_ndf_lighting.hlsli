@@ -7,6 +7,13 @@ float2 PrismNdfGridUv(float2 uv)
     return ((uint)g_NdfParams.z & 48u) != 0u ? (uv * 127.0f + 0.5f) / 128.0f : uv;
 }
 
+float2 PrismDistributionUv(float2 disk)
+{
+    if (((uint)g_NdfParams.z & 64u) != 0u)
+        disk = float2(length(disk), 0.0f);
+    return PrismNdfGridUv(disk * 0.5f + 0.5f);
+}
+
 float2 PrismNdfFilterUv(float2 uv)
 {
     const uint options = (uint)g_NdfParams.z;
@@ -88,7 +95,7 @@ float3 EvaluatePrismNdfEnvironmentSpecular(float3 normal, float3 viewDirection, 
         float2 residualDx;
         float2 residualDy;
         PrismNdfFilterGradients(uv, uvDx, uvDy, residualDx, residualDy);
-        const float baseDistribution = g_NdfDistribution.SampleLevel(g_NdfDistributionSampler, PrismNdfGridUv(uv), 0.0f);
+        const float baseDistribution = g_NdfDistribution.SampleLevel(g_NdfDistributionSampler, PrismDistributionUv(disk), 0.0f);
         float sampledResidual = 0.0f;
         [branch]
         if (((uint)g_NdfParams.z & 32u) == 0u && g_NdfParams.y > 0.5f)

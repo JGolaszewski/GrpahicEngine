@@ -234,7 +234,7 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
   KnownKeys(value,
             {"gridSize", "degree", "dataVersion", "directional", "prompt", "modelVersion", "exporterVersion",
              "normalization", "zernikeCoefficients", "residuals", "baseNonnegative", "residualsEnabled", "residualFilter", "horizonFade",
-             "mipmappedResiduals", "equalAngleResiduals", "filterDecodedNdf", "centerOffset"},
+             "mipmappedResiduals", "equalAngleResiduals", "filterDecodedNdf", "centerOffset", "forceIsotropic"},
             warnings, "generatedNdf");
   for (const char* required :
        {"gridSize", "degree", "dataVersion", "normalization", "zernikeCoefficients", "residuals"}) {
@@ -379,10 +379,11 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
     }
   }
   for (const auto& [key, option] :
-       std::array<std::pair<const char*, bool*>, 4>{{{"horizonFade", &generated.data.horizonFade},
+       std::array<std::pair<const char*, bool*>, 5>{{{"horizonFade", &generated.data.horizonFade},
                                                      {"mipmappedResiduals", &generated.data.mipmappedResiduals},
                                                      {"equalAngleResiduals", &generated.data.equalAngleResiduals},
-                                                     {"filterDecodedNdf", &generated.data.filterDecodedNdf}}}) {
+                                                     {"filterDecodedNdf", &generated.data.filterDecodedNdf},
+                                                     {"forceIsotropic", &generated.data.forceIsotropic}}}) {
     if (value.contains(key)) {
       if (!value.at(key).is_boolean()) {
         error = std::string("generatedNdf.") + key + " must be a boolean";
@@ -703,7 +704,8 @@ auto MaterialJson(const SceneMaterialDocument& material) -> Json {
                               {"mipmappedResiduals", generated.data.mipmappedResiduals},
                               {"equalAngleResiduals", generated.data.equalAngleResiduals},
                               {"filterDecodedNdf", generated.data.filterDecodedNdf},
-                              {"centerOffset", generated.data.centerOffset}};
+                              {"centerOffset", generated.data.centerOffset},
+                              {"forceIsotropic", generated.data.forceIsotropic}};
   }
   return result;
 }
