@@ -80,4 +80,5 @@ private:
   std::string m_PrismPreviewPrompt;
   bool m_PrismPreviewDirectional = false;
   bool m_PrismPreviewFromSaved = false;
+  bool m_PrismSavedPreviewStale = false;
 };

@@ -132,6 +132,7 @@ void InspectorPanel::ResetPrismNdfEditor(bool cancelRequest) {
   m_PrismEditorRequested = false;
   m_PrismPreview.reset();
   m_PrismPreviewFromSaved = false;
+  m_PrismSavedPreviewStale = false;
   m_PrismPreviewDirty = false;
   m_PrismStatus.reset();
   m_PrismPrompt.fill('\0');
@@ -193,6 +194,8 @@ void InspectorPanel::OnEvent(Engine::Events::Event& event) {
     if (m_Scene != sceneEvent.GetScene()) {
       ResetPrismNdfEditor(true);
       m_PrismMaterialGuid.clear();
+    } else if (m_PrismPreviewFromSaved) {
+      m_PrismSavedPreviewStale = true;
     }
     m_Scene = sceneEvent.GetScene();
     return false;
@@ -251,6 +254,16 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
       m_PrismPreviewPrompt = saved.prompt;
       m_PrismPreviewDirectional = saved.directional;
       m_PrismPreviewFromSaved = true;
+    }
+  }
+  if (m_PrismSavedPreviewStale) {
+    m_PrismSavedPreviewStale = false;
+    if (m_PrismPreviewFromSaved && material.generatedNdf) {
+      const auto& saved = *material.generatedNdf;
+      m_PrismPreview = std::make_shared<const Engine::PrismNdfData>(saved.data);
+      m_PrismPreviewPrompt = saved.prompt;
+      m_PrismPreviewDirectional = saved.directional;
+      m_PrismPreviewDirty = true;
     }
   }
   if (m_PrismPreview || material.generatedNdf) {
