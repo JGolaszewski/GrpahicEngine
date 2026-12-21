@@ -53,6 +53,7 @@ struct PrismNdfInferenceService::Impl {
     {
       std::lock_guard lock(Mutex);
       Stopping = true;
+      TerminateRunLocked();
     }
     Wake.notify_all();
     if (Worker.joinable()) {
@@ -75,6 +76,35 @@ struct PrismNdfInferenceService::Impl {
   std::string InitializationError;
 
 #if ENGINE_ENABLE_PRISM_INFERENCE
+  OrtRunOptions* ActiveRunOptions = nullptr; // Guarded by Mutex.
+
+  void TerminateRunLocked() noexcept {
+    if (ActiveRunOptions != nullptr) {
+      auto* status = Ort::GetApi().RunOptionsSetTerminate(ActiveRunOptions);
+      if (status != nullptr) {
+        Ort::GetApi().ReleaseStatus(status);
+      }
+    }
+  }
+
+  struct ActiveRunScope {
+    ActiveRunScope(Impl& service, uint64_t id) : Service(service) {
+      std::lock_guard lock(Service.Mutex);
+      Service.ActiveRunOptions = Options;
+      if (Service.Stopping || Service.Cancelled.contains(id)) {
+        Service.TerminateRunLocked();
+      }
+    }
+    ~ActiveRunScope() {
+      std::lock_guard lock(Service.Mutex);
+      Service.ActiveRunOptions = nullptr;
+    }
+    ActiveRunScope(const ActiveRunScope&) = delete;
+    auto operator=(const ActiveRunScope&) -> ActiveRunScope& = delete;
+    Impl& Service;
+    Ort::RunOptions Options;
+  };
+
   struct RuntimeModels {
     std::unique_ptr<Ort::Env> Environment;
     std::unique_ptr<Ort::Session> Encoder;
@@ -199,10 +229,11 @@ struct PrismNdfInferenceService::Impl {
 #  ifdef _WIN32
   static auto Quote(const std::filesystem::path& path) -> std::wstring { return L"\"" + path.wstring() + L"\""; }
 
-  static auto ReadLine(TokenizerWorker& worker, std::string& line) -> bool {
+  auto ReadLine(TokenizerWorker& worker, std::string& line, uint64_t requestId = 0) -> bool {
     constexpr size_t maximumMessageSize = size_t{1024} * 1024;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
     std::array<char, 4096> buffer{};
-    while (true) {
+    while (!IsCancelled(requestId) && std::chrono::steady_clock::now() < deadline) {
       const size_t delimiter = worker.StdoutBuffer.find('\n');
       if (delimiter != std::string::npos) {
         line.assign(worker.StdoutBuffer, 0, delimiter);
@@ -212,8 +243,17 @@ struct PrismNdfInferenceService::Impl {
       if (worker.StdoutBuffer.size() >= maximumMessageSize) {
         return false;
       }
+      DWORD available = 0;
+      if (!PeekNamedPipe(worker.StdoutRead, nullptr, 0, nullptr, &available, nullptr)) {
+        return false;
+      }
+      if (available == 0) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        continue;
+      }
+      const DWORD count = (std::min)(available, static_cast<DWORD>(buffer.size()));
       DWORD read = 0;
-      if (!ReadFile(worker.StdoutRead, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr) || read == 0) {
+      if (!ReadFile(worker.StdoutRead, buffer.data(), count, &read, nullptr) || read == 0) {
         return false;
       }
       worker.StdoutBuffer.append(buffer.data(), static_cast<size_t>(read));
@@ -229,6 +269,11 @@ struct PrismNdfInferenceService::Impl {
   }
 
   auto StartTokenizer(TokenizerWorker& worker, std::string& error) -> bool {
+    worker.StdoutBuffer.clear();
+    {
+      std::lock_guard lock(worker.DiagnosticsMutex);
+      worker.Diagnostics.clear();
+    }
     SECURITY_ATTRIBUTES security{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
     HANDLE childStdoutWrite = nullptr;
     HANDLE childStdinRead = nullptr;
@@ -324,10 +369,10 @@ struct PrismNdfInferenceService::Impl {
       worker.StdinWrite = nullptr;
     }
     if (worker.Process != nullptr) {
-      if (forceTerminate) {
+      if (forceTerminate || WaitForSingleObject(worker.Process, 2000) == WAIT_TIMEOUT) {
         (void)TerminateProcess(worker.Process, 1);
+        (void)WaitForSingleObject(worker.Process, 2000);
       }
-      (void)WaitForSingleObject(worker.Process, INFINITE);
       CloseHandle(worker.Process);
       worker.Process = nullptr;
     }
@@ -364,8 +409,8 @@ struct PrismNdfInferenceService::Impl {
       return false;
     }
     std::string line;
-    if (!ReadLine(worker, line)) {
-      error = "PRISM tokenizer worker exited without a token response";
+    if (!ReadLine(worker, line, id)) {
+      error = "PRISM tokenizer worker stopped or timed out before returning tokens";
       StopTokenizer(worker, true);
       IncludeWorkerDiagnostics(worker, error);
       return false;
@@ -460,13 +505,18 @@ struct PrismNdfInferenceService::Impl {
 #  else
       if (!Tokenize(id, prompt, directional, inputIds, attentionMask, error)) {
 #  endif
-        SetStatus(id, PrismNdfInferencePhase::Failed, 1.0F, std::move(error));
+        if (IsCancelled(id)) {
+          SetStatus(id, PrismNdfInferencePhase::Cancelled, 1.0F, "Generation cancelled");
+        } else {
+          SetStatus(id, PrismNdfInferencePhase::Failed, 1.0F, std::move(error));
+        }
         return;
       }
       if (!advance(PrismNdfInferencePhase::Encoding, 0.3F)) {
         return;
       }
 
+      const ActiveRunScope run(*this, id);
       const Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
       const std::array<int64_t, 2> tokenShape{1, 128};
       const std::array<int64_t, 2> embeddingShape{1, 1024};
@@ -486,7 +536,7 @@ struct PrismNdfInferenceService::Impl {
       const char* encoderOutputs[] = {"normalized_embedding"};
       std::array<Ort::Value, 2> encoderTensors{std::move(idsTensor), std::move(maskTensor)};
       auto encoded =
-          models.Encoder->Run(Ort::RunOptions{nullptr}, encoderInputs, encoderTensors.data(), 2, encoderOutputs, 1);
+          models.Encoder->Run(run.Options, encoderInputs, encoderTensors.data(), 2, encoderOutputs, 1);
       auto embedding = TensorFloats(encoded.front(), embeddingShape, "normalized_embedding");
       if (!advance(PrismNdfInferencePhase::Retrieving, 0.5F)) {
         return;
@@ -499,7 +549,7 @@ struct PrismNdfInferenceService::Impl {
       const char* predictorInputs[] = {"embedding", "control_features"};
       const char* predictorOutputs[] = {"predicted_latent"};
       std::array<Ort::Value, 2> predictorTensors{std::move(embeddingTensor), std::move(controlsTensor)};
-      auto predicted = models.Predictor->Run(Ort::RunOptions{nullptr}, predictorInputs, predictorTensors.data(), 2,
+      auto predicted = models.Predictor->Run(run.Options, predictorInputs, predictorTensors.data(), 2,
                                              predictorOutputs, 1);
       auto latent = TensorFloats(predicted.front(), latentShape, "predicted_latent");
       if (!advance(PrismNdfInferencePhase::Decoding, 0.7F)) {
@@ -510,7 +560,7 @@ struct PrismNdfInferenceService::Impl {
           Ort::Value::CreateTensor<float>(memory, latent.data(), latent.size(), latentShape.data(), latentShape.size());
       const char* decoderInputs[] = {"latent"};
       const char* decoderOutputs[] = {"zernike_coefficients", "residual_grid", "ndf_grid_flat"};
-      auto decoded = models.Decoder->Run(Ort::RunOptions{nullptr}, decoderInputs, &latentTensor, 1, decoderOutputs, 3);
+      auto decoded = models.Decoder->Run(run.Options, decoderInputs, &latentTensor, 1, decoderOutputs, 3);
       const auto coefficients = TensorFloats(decoded.at(0), coefficientShape, "zernike_coefficients");
       const auto modelResidual = TensorFloats(decoded.at(1), residualShape, "residual_grid");
       const auto grid = TensorFloats(decoded.at(2), gridShape, "ndf_grid_flat");
@@ -534,8 +584,12 @@ struct PrismNdfInferenceService::Impl {
       }
       (void)advance(PrismNdfInferencePhase::Completed, 1.0F, std::move(data));
     } catch (const Ort::Exception& exception) {
-      SetStatus(id, PrismNdfInferencePhase::Failed, 1.0F,
-                std::string("PRISM ONNX inference failed: ") + exception.what());
+      if (IsCancelled(id)) {
+        SetStatus(id, PrismNdfInferencePhase::Cancelled, 1.0F, "Generation cancelled");
+      } else {
+        SetStatus(id, PrismNdfInferencePhase::Failed, 1.0F,
+                  std::string("PRISM ONNX inference failed: ") + exception.what());
+      }
     } catch (const std::exception& exception) {
       SetStatus(id, PrismNdfInferencePhase::Failed, 1.0F, std::string("PRISM generation failed: ") + exception.what());
     }
@@ -587,10 +641,11 @@ struct PrismNdfInferenceService::Impl {
         SetStatus(id, PrismNdfInferencePhase::Failed, 1.0F, currentInitializationError);
       } else {
 #  ifdef _WIN32
-        Process(id, prompt, directional, models, tokenizer);
-        if (tokenizer.Process == nullptr) {
-          std::lock_guard stateLock(Mutex);
-          InitializationError = "PRISM tokenizer worker stopped after a protocol or process error";
+        std::string restartError;
+        if (tokenizer.Process != nullptr || StartTokenizer(tokenizer, restartError)) {
+          Process(id, prompt, directional, models, tokenizer);
+        } else {
+          SetStatus(id, PrismNdfInferencePhase::Failed, 1.0F, std::move(restartError));
         }
 #  else
         Process(id, prompt, directional, models);
@@ -715,6 +770,9 @@ auto PrismNdfInferenceService::Cancel(uint64_t requestId) -> Status {
     return std::unexpected(MakeError("PRISM generation request is already complete"));
   }
   m_Impl->Cancelled.insert(requestId);
+  if (m_Impl->ActiveRequest == requestId) {
+    m_Impl->TerminateRunLocked();
+  }
   m_Impl->Wake.notify_one();
   return {};
 #else
