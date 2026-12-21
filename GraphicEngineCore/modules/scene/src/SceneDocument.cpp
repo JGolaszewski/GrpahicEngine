@@ -232,9 +232,29 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
   }
   std::vector<std::string> warnings;
   KnownKeys(value,
-            {"gridSize", "degree", "dataVersion", "directional", "prompt", "modelVersion", "exporterVersion",
-             "normalization", "zernikeCoefficients", "residuals", "baseNonnegative", "residualsEnabled", "residualFilter", "horizonFade",
-             "mipmappedResiduals", "equalAngleResiduals", "filterDecodedNdf", "centerOffset", "forceIsotropic", "ringFilterStrength", "filterPixelFootprint", "iblSampleCount"},
+            {"gridSize",
+             "degree",
+             "dataVersion",
+             "directional",
+             "prompt",
+             "modelVersion",
+             "exporterVersion",
+             "normalization",
+             "zernikeCoefficients",
+             "residuals",
+             "baseNonnegative",
+             "residualsEnabled",
+             "residualFilter",
+             "horizonFade",
+             "mipmappedResiduals",
+             "equalAngleResiduals",
+             "filterDecodedNdf",
+             "centerOffset",
+             "forceIsotropic",
+             "ringFilterStrength",
+             "filterPixelFootprint",
+             "iblSampleCount",
+             "singleLobeStrength"},
             warnings, "generatedNdf");
   for (const char* required :
        {"gridSize", "degree", "dataVersion", "normalization", "zernikeCoefficients", "residuals"}) {
@@ -287,6 +307,9 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
       (!ReadNumber(value, "ringFilterStrength", generated.data.ringFilterStrength, error) ||
        !ReadBool(value, "filterPixelFootprint", generated.data.filterPixelFootprint, error) ||
        !readUint("iblSampleCount", generated.data.iblSampleCount))) {
+    return false;
+  }
+  if (serializedVersion >= 6 && !ReadNumber(value, "singleLobeStrength", generated.data.singleLobeStrength, error)) {
     return false;
   }
   if (serializedVersion >= 4 && value.contains("centerOffset") &&
@@ -714,6 +737,7 @@ auto MaterialJson(const SceneMaterialDocument& material) -> Json {
                               {"centerOffset", generated.data.centerOffset},
                               {"forceIsotropic", generated.data.forceIsotropic},
                               {"ringFilterStrength", generated.data.ringFilterStrength},
+                              {"singleLobeStrength", generated.data.singleLobeStrength},
                               {"filterPixelFootprint", generated.data.filterPixelFootprint},
                               {"iblSampleCount", generated.data.iblSampleCount}};
   }

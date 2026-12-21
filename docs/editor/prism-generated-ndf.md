@@ -30,6 +30,12 @@ lobe. A setting of zero disables it. Positive strength takes precedence over who
 directional lobe or a profile without a detected ring alone. The result is projected-normalized, and the original
 prediction stays editable. This setting can be used with or without the signed residual.
 
+**Single-lobe suppression** fits a smooth, centered elliptical lobe to the first half-height crossings of the
+reconstructed NDF. Use **1.00** to retain only that lobe, or lower strengths to blend back the source distribution.
+It preserves approximate widths and orientation, renormalizes the projected energy, and applies to direct lights
+and environment lighting. Positive values take precedence over local and whole-grid smoothing. This option can
+remove intentional secondary structure as well as rings. Existing materials default to **0.00**.
+
 **Direct-light NDF antialiasing** averages 16 samples of the complete NDF over the projected pixel footprint in
 the shading frame. It includes the selected basis/residual, centering, isotropy and smoothing before sampling.
 Exterior disk coverage contributes zero. The setting affects direct-light D, while IBL still integrates over

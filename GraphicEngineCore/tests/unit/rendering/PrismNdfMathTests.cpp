@@ -412,3 +412,60 @@ TEST(PrismNdfMathTests, RingFilterTargetsAClosedAnnularReboundAndPreservesProjec
   data.ringFilterStrength = 0.0F;
   EXPECT_EQ(constant, Engine::Renderer::BuildCookedPrismNdf(data));
 }
+
+TEST(PrismNdfMathTests, SingleLobeSuppressionRemovesBroadRingsAndRetainsEllipticalCore) {
+  Engine::PrismNdfData data;
+  data.baseNonnegative = true;
+  data.residuals.resize(Engine::PrismNdfSampleCount);
+  constexpr double extent = Engine::PrismNdfGridSize - 1;
+  for (uint32_t row = 0; row < Engine::PrismNdfGridSize; ++row) {
+    for (uint32_t column = 0; column < Engine::PrismNdfGridSize; ++column) {
+      const double x = 2.0 * column / extent - 1.0;
+      const double y = 2.0 * row / extent - 1.0;
+      const double radius = std::hypot(x, y);
+      if (radius <= 1.0) {
+        const double u = (x + y) / std::numbers::sqrt2;
+        const double v = (x - y) / std::numbers::sqrt2;
+        const double ring = (radius - 0.39) / 0.05;
+        const double secondRing = (radius - 0.62) / 0.045;
+        data.residuals[static_cast<size_t>(row) * Engine::PrismNdfGridSize + column] =
+            static_cast<float>(std::exp2(-u * u / (0.18 * 0.18) - v * v / (0.09 * 0.09)) +
+                               0.18 * std::exp(-ring * ring) + 0.10 * std::exp(-secondRing * secondRing));
+      }
+    }
+  }
+  const auto originalResiduals = data.residuals;
+  data.ringFilterStrength = 1.0F;
+  const auto local = Engine::Renderer::BuildCookedPrismNdf(data);
+  data.singleLobeStrength = 0.75F;
+  const auto partial = Engine::Renderer::BuildCookedPrismNdf(data);
+  data.singleLobeStrength = 1.0F;
+  const auto strong = Engine::Renderer::BuildCookedPrismNdf(data);
+  ASSERT_EQ(local.size(), Engine::PrismNdfSampleCount);
+  ASSERT_EQ(partial.size(), local.size());
+  ASSERT_EQ(strong.size(), local.size());
+  const auto relative = [](const auto& grid, float x, float y) {
+    return Engine::Renderer::SamplePrismNdfGrid(grid, x, y) / Engine::Renderer::SamplePrismNdfGrid(grid, 0.0F, 0.0F);
+  };
+  EXPECT_GT(relative(local, 0.39F, 0.0F), 0.15F);
+  EXPECT_GT(relative(local, 0.62F, 0.0F), 0.07F);
+  EXPECT_LT(relative(partial, 0.39F, 0.0F), 0.06F);
+  EXPECT_LT(relative(strong, 0.39F, 0.0F), 0.002F);
+  EXPECT_LT(relative(strong, 0.62F, 0.0F), 0.0001F);
+  constexpr float diagonal = 0.70710678F;
+  EXPECT_NEAR(relative(strong, diagonal * 0.18F, diagonal * 0.18F), 0.5F, 0.025F);
+  EXPECT_NEAR(relative(strong, diagonal * 0.09F, -diagonal * 0.09F), 0.5F, 0.025F);
+  EXPECT_EQ(data.residuals, originalResiduals);
+  EXPECT_TRUE(std::ranges::all_of(strong, [](float sample) { return std::isfinite(sample) && sample >= 0.0F; }));
+  EXPECT_EQ(Engine::Renderer::SamplePrismNdfGrid(strong, 1.01F, 0.0F), 0.0F);
+  float normalization = 0.0F;
+  std::string error;
+  ASSERT_TRUE(Engine::Renderer::ComputePrismProjectedEnergyNormalization(strong, normalization, error)) << error;
+  EXPECT_NEAR(normalization, 1.0F, 1.0e-5F);
+
+  data.residualsEnabled = false;
+  data.zernikeCoefficients[0] = 1.0F;
+  const auto basisOnly = Engine::Renderer::BuildCookedPrismNdf(data);
+  ASSERT_EQ(basisOnly.size(), strong.size());
+  EXPECT_NEAR(relative(basisOnly, 0.5F, 0.0F), std::exp2(-0.25F), 0.005F);
+}

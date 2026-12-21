@@ -454,6 +454,60 @@ auto FindPrismRingBand(std::span<const float> grid) -> std::optional<PrismRingBa
   }
   return ring;
 }
+// Use the first half-height crossing so rings outside the main lobe do not widen the fit.
+auto PrismLobeHalfWidth(std::span<const float> grid, double x, double y, double peak) -> double {
+  constexpr int extent = static_cast<int>(PrismNdfGridSize) - 1;
+  constexpr double minWidth = 2.0 / extent;
+  double previous = peak;
+  for (int step = 1; step <= extent; ++step) {
+    const double radius = static_cast<double>(step) / extent;
+    const double value = SampleGrid(grid, radius * x, radius * y);
+    const double halfPeak = 0.5 * peak;
+    if (value < halfPeak) {
+      const double crossing = (static_cast<double>(step - 1) + (previous - halfPeak) / (previous - value)) / extent;
+      return std::max(crossing, minWidth);
+    }
+    previous = value;
+  }
+  return 1.0;
+}
+
+void BlendPrismSingleLobe(std::vector<float>& grid, float strength) {
+  constexpr int extent = static_cast<int>(PrismNdfGridSize) - 1;
+  constexpr double diagonal = std::numbers::sqrt2 / 2.0;
+  const double center = SampleGrid(grid, 0.0, 0.0);
+  const double peak = center > 0.0 ? center : *std::ranges::max_element(grid);
+  if (peak <= 0.0) {
+    return;
+  }
+  const auto inverseWidthSquared = [&](double x, double y) {
+    const double width = center > 0.0
+                             ? 0.5 * (PrismLobeHalfWidth(grid, x, y, peak) + PrismLobeHalfWidth(grid, -x, -y, peak))
+                             : 2.0 / extent;
+    return 1.0 / (width * width);
+  };
+  const double xx = inverseWidthSquared(1.0, 0.0);
+  const double yy = inverseWidthSquared(0.0, 1.0);
+  const double xy = 0.5 * (inverseWidthSquared(diagonal, diagonal) - inverseWidthSquared(diagonal, -diagonal));
+  // Limit inconsistent directional measurements to a positive-definite ellipse.
+  const double crossLimit = 0.98 * std::sqrt(xx * yy);
+  const double cross = std::clamp(xy, -crossLimit, crossLimit);
+  for (int row = 0; row <= extent; ++row) {
+    const int diskY = 2 * row - extent;
+    const double y = static_cast<double>(diskY) / extent;
+    for (int column = 0; column <= extent; ++column) {
+      const int diskX = 2 * column - extent;
+      if (diskX * diskX + diskY * diskY > extent * extent) {
+        continue;
+      }
+      const double x = static_cast<double>(diskX) / extent;
+      const double ellipse = xx * x * x + 2.0 * cross * x * y + yy * y * y;
+      const double lobe = peak * std::exp2(-ellipse);
+      auto& sample = grid[static_cast<size_t>(row) * PrismNdfGridSize + static_cast<size_t>(column)];
+      sample = static_cast<float>(std::lerp(static_cast<double>(sample), lobe, strength));
+    }
+  }
+}
 } // namespace
 
 auto BuildCookedPrismNdf(const PrismNdfData& data) -> std::vector<float> {
@@ -468,14 +522,20 @@ auto BuildCookedPrismNdf(const PrismNdfData& data) -> std::vector<float> {
     const int y = 2 * row - extent;
     return x * x + y * y <= extent * extent;
   };
-  const auto indexOf = [](int row, int column) { return static_cast<size_t>(row) * PrismNdfGridSize + static_cast<size_t>(column); };
+  const auto indexOf = [](int row, int column) {
+    return static_cast<size_t>(row) * PrismNdfGridSize + static_cast<size_t>(column);
+  };
   auto grid = ReconstructPrismNdfGrid(data, data.residualsEnabled);
   if (data.centerOffset[0] != 0.0F || data.centerOffset[1] != 0.0F) {
     grid = TranslatePrismNdfGrid(grid, data.centerOffset);
   }
   std::vector<float> filtered = grid;
-  const auto ring = data.ringFilterStrength > 0.0F ? FindPrismRingBand(grid) : std::nullopt;
-  if ((data.ringFilterStrength == 0.0F && data.filterDecodedNdf) || ring) {
+  const bool useSingleLobe = data.singleLobeStrength > 0.0F;
+  const auto ring = !useSingleLobe && data.ringFilterStrength > 0.0F ? FindPrismRingBand(grid) : std::nullopt;
+  const bool smoothWholeGrid = !useSingleLobe && data.ringFilterStrength == 0.0F && data.filterDecodedNdf;
+  if (useSingleLobe) {
+    BlendPrismSingleLobe(filtered, data.singleLobeStrength);
+  } else if (smoothWholeGrid || ring) {
     for (int row = 0; row < size; ++row) {
       for (int column = 0; column < size; ++column) {
         if (!inDisk(row, column)) {
@@ -523,11 +583,12 @@ auto BuildCookedPrismNdf(const PrismNdfData& data) -> std::vector<float> {
     for (int row = 0; row < size; ++row) {
       for (int column = 0; column < size; ++column) {
         if (inDisk(row, column)) {
-          const double bin = (std::min)(std::hypot(2.0 * column - extent, 2.0 * row - extent),
-                                        static_cast<double>(extent));
+          const double bin =
+              (std::min)(std::hypot(2.0 * column - extent, 2.0 * row - extent), static_cast<double>(extent));
           const auto nearest = static_cast<size_t>(bin);
           const auto next = (std::min)(nearest + 1U, profile.size() - 1U);
-          filtered[indexOf(row, column)] = static_cast<float>(std::lerp(profile[nearest], profile[next], bin - static_cast<double>(nearest)));
+          filtered[indexOf(row, column)] =
+              static_cast<float>(std::lerp(profile[nearest], profile[next], bin - static_cast<double>(nearest)));
         }
       }
     }

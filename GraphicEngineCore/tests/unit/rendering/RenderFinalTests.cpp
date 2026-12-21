@@ -2410,6 +2410,56 @@ TEST(RenderFinalTests, WARPPrismDirectAndConstantEnvironmentMatchIndependentRefe
   mesh.Material.reset();
   ASSERT_TRUE(scene.SetInPlace(created.front().Entity, mesh));
 
+  auto ringedMetal = std::make_shared<Engine::PrismNdfData>(*payload);
+  ringedMetal->zernikeCoefficients[0] = 0.0F;
+  ringedMetal->ringFilterStrength = 1.0F;
+  constexpr double extent = Engine::PrismNdfGridSize - 1;
+  for (uint32_t row = 0; row < Engine::PrismNdfGridSize; ++row) {
+    for (uint32_t column = 0; column < Engine::PrismNdfGridSize; ++column) {
+      const double radius = std::hypot(2.0 * column / extent - 1.0, 2.0 * row / extent - 1.0);
+      if (radius <= 1.0) {
+        const double ring = (radius - 0.39) / 0.05;
+        ringedMetal->residuals[static_cast<size_t>(row) * Engine::PrismNdfGridSize + column] =
+            static_cast<float>(std::exp(-68.0 * radius * radius) + 0.22 * std::exp(-ring * ring));
+      }
+    }
+  }
+  auto metalProperties = properties;
+  metalProperties.Metallic = 1.0F;
+  metalProperties.GeneratedNdf = ringedMetal;
+  material->SetProperties(metalProperties);
+  const auto localFiltered = renderer.RenderFinal(scene, camera, imageSize, imageSize);
+  ASSERT_TRUE(localFiltered.has_value());
+  auto singleLobeMetal = std::make_shared<Engine::PrismNdfData>(*ringedMetal);
+  singleLobeMetal->singleLobeStrength = 1.0F;
+  metalProperties.GeneratedNdf = std::move(singleLobeMetal);
+  material->SetProperties(metalProperties);
+  const auto singleLobe = renderer.RenderFinal(scene, camera, imageSize, imageSize);
+  ASSERT_TRUE(singleLobe.has_value());
+  const auto normalizedRebound = [](const Engine::RenderOutput& output) {
+    const auto pixels = output.GetPixels(Engine::RenderAov::SpecularLighting);
+    constexpr size_t center = imageSize / 2;
+    const size_t channels = Engine::RenderOutput::GetDescriptor(Engine::RenderAov::SpecularLighting).ChannelCount;
+    const size_t start = (center * imageSize + center) * channels;
+    float rebound = 0.0F;
+    float minimum = pixels[start];
+    for (size_t column = center + 1U; column < imageSize; ++column) {
+      const float sample = pixels[(center * imageSize + column) * channels];
+      minimum = std::min(minimum, sample);
+      rebound = std::max(rebound, sample - minimum);
+    }
+    return rebound / pixels[start];
+  };
+  ASSERT_GT(CenterSpecular(*localFiltered, imageSize, imageSize)[0], 0.0F);
+  ASSERT_GT(CenterSpecular(*singleLobe, imageSize, imageSize)[0], 0.0F);
+  const float localRebound = normalizedRebound(*localFiltered);
+  const float singleRebound = normalizedRebound(*singleLobe);
+  RecordProperty("LocalFilterLinearRebound", std::to_string(localRebound));
+  RecordProperty("SingleLobeLinearRebound", std::to_string(singleRebound));
+  EXPECT_GT(localRebound, 0.08F);
+  EXPECT_LT(singleRebound, 0.002F);
+  material->SetProperties(properties);
+
   Engine::ImportedImage whiteBaseColor{.name = "PRISM reference white base color",
                                        .mimeType = "image/raw",
                                        .width = 1,

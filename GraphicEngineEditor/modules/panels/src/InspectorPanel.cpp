@@ -430,12 +430,20 @@ auto InspectorPanel::DrawPrismNdfSettings(Engine::SceneMaterialDocument& materia
   ImGui::SeparatorText("Distribution");
   drawNdfOption("Enable residuals", &Engine::PrismNdfData::residualsEnabled);
   drawNdfOption("Enforce rotational isotropy", &Engine::PrismNdfData::forceIsotropic);
+  float singleLobe = getNdfOption(&Engine::PrismNdfData::singleLobeStrength);
+  if (ImGui::SliderFloat("Single-lobe suppression", &singleLobe, 0.0F, 1.0F, "%.2f", ImGuiSliderFlags_AlwaysClamp)) {
+    setNdfOption(&Engine::PrismNdfData::singleLobeStrength, singleLobe);
+  }
+  ImGui::SetItemTooltip("At 1.00, keep one smooth reflection lobe fitted to the central highlight. "
+                        "Positive values replace local and whole-grid smoothing.");
+  ImGui::BeginDisabled(singleLobe > 0.0F);
   float ringFilter = getNdfOption(&Engine::PrismNdfData::ringFilterStrength);
   if (ImGui::SliderFloat("Local ring filter", &ringFilter, 0.0F, 1.0F, "%.2f", ImGuiSliderFlags_AlwaysClamp)) {
     setNdfOption(&Engine::PrismNdfData::ringFilterStrength, ringFilter);
   }
   ImGui::BeginDisabled(ringFilter > 0.0F);
   drawNdfOption("Smooth reconstructed NDF", &Engine::PrismNdfData::filterDecodedNdf);
+  ImGui::EndDisabled();
   ImGui::EndDisabled();
   ImGui::SeparatorText("Render quality");
   drawNdfOption("Direct-light NDF antialiasing", &Engine::PrismNdfData::filterPixelFootprint);

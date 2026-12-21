@@ -27,3 +27,8 @@ The prompt is provenance only. It is not sent to rendering shaders. Loading and 
 The Editor generation flow uses the Python tokenizer worker only to produce E5 token IDs and attention mask. C++ ONNX Runtime executes the pinned E5, retriever, and decoder graphs. Generation is asynchronous and produces an Inspector preview before Apply; Apply changes the selected material as a single undoable edit. Discard and failed generation leave the material unchanged.
 
 Release model/runtime packaging and upstream provenance are documented in [PRISM model assets](../prism-models.md). The generated Zernike evaluator's recurrence and shader binding contract are documented in [PRISM shader math](prism-ndf-shader.md).
+
+Version 6 adds optional `generatedNdf.singleLobeStrength` in `[0, 1]`. The CPU cook estimates a positive-definite
+ellipse from the central NDF half-height widths after centering, blends with a Gaussian on the projected disk,
+and normalizes the final sampled distribution. Full strength uses the fitted lobe for direct and environment
+lighting. Older versions migrate with zero strength.

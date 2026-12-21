@@ -162,6 +162,7 @@ TEST(ScenePersistenceTests, GeneratedNdfCoefficientsResidualAndPromptRoundTrip) 
   material.generatedNdf->data.filterDecodedNdf = true;
   material.generatedNdf->data.forceIsotropic = true;
   material.generatedNdf->data.ringFilterStrength = 0.5F;
+  material.generatedNdf->data.singleLobeStrength = 0.75F;
   material.generatedNdf->data.filterPixelFootprint = true;
   material.generatedNdf->data.iblSampleCount = 512;
   material.generatedNdf->prompt = "brushed cobalt metal, fine anisotropic grain";
@@ -207,6 +208,7 @@ TEST(ScenePersistenceTests, GeneratedNdfCoefficientsResidualAndPromptRoundTrip) 
   EXPECT_EQ(restored.data.filterDecodedNdf, material.generatedNdf->data.filterDecodedNdf);
   EXPECT_EQ(restored.data.forceIsotropic, material.generatedNdf->data.forceIsotropic);
   EXPECT_FLOAT_EQ(restored.data.ringFilterStrength, 0.5F);
+  EXPECT_FLOAT_EQ(restored.data.singleLobeStrength, 0.75F);
   EXPECT_TRUE(restored.data.filterPixelFootprint);
   EXPECT_EQ(restored.data.iblSampleCount, 512U);
   EXPECT_EQ(restored.prompt, material.generatedNdf->prompt);
@@ -275,6 +277,37 @@ TEST(ScenePersistenceTests, GeneratedNdfLoadsLegacy64GridAndResamplesWhenCanonic
   } else {
     EXPECT_EQ(migrated.data.residuals, legacyResiduals);
   }
+}
+
+TEST(ScenePersistenceTests, GeneratedNdfV5KeepsExistingFilterAndDefaultsSingleLobeOff) {
+  TemporaryProject project;
+  const auto path = project.Root() / "legacy-generated-ndf-v5.scene.json";
+  const nlohmann::json generated = {
+      {"gridSize", Engine::PrismNdfGridSize},
+      {"degree", Engine::PrismNdfDegree},
+      {"dataVersion", 5},
+      {"normalization", 1.0F},
+      {"ringFilterStrength", 0.5F},
+      {"zernikeCoefficients", std::vector<float>(Engine::PrismNdfCoefficientCount, 0.0F)},
+      {"residuals", std::vector<float>(Engine::PrismNdfSampleCount, 0.0F)},
+  };
+  {
+    std::ofstream scene(path, std::ios::binary | std::ios::trunc);
+    scene << nlohmann::json{{"schemaVersion", Engine::CurrentSceneSchemaVersion},
+                            {"unitsPerMeter", 1.0F},
+                            {"entities",
+                             {{{"id", 1},
+                               {"primitiveType", "sphere"},
+                               {"material", {{"brdfModel", "prismNdf"}, {"generatedNdf", generated}}}}}}};
+  }
+  const auto loaded = Engine::SceneSerializer::Load(path);
+  ASSERT_TRUE(loaded) << loaded.error;
+  ASSERT_EQ(loaded.document.entities.size(), 1U);
+  const auto& material = loaded.document.entities.front().material;
+  ASSERT_TRUE(material && material->generatedNdf);
+  EXPECT_EQ(material->generatedNdf->dataVersion, Engine::PrismNdfDataVersion);
+  EXPECT_FLOAT_EQ(material->generatedNdf->data.ringFilterStrength, 0.5F);
+  EXPECT_FLOAT_EQ(material->generatedNdf->data.singleLobeStrength, 0.0F);
 }
 
 TEST(ScenePersistenceTests, GeneratedNdfV2DefaultsToUnclampedBasisWhenMigrated) {
@@ -421,8 +454,10 @@ TEST(ScenePersistenceTests, GeneratedNdfValidationFailureMatrixRejectsInvalidPay
   payload = validPayload();
   payload["residualFilter"] = 1;
   expectRejected(payload);
-  const nlohmann::json invalidOptions{
-      {"ringFilterStrength", 1.5}, {"filterPixelFootprint", "enabled"}, {"iblSampleCount", 100000}};
+  const nlohmann::json invalidOptions{{"ringFilterStrength", 1.5},
+                                      {"singleLobeStrength", -0.5},
+                                      {"filterPixelFootprint", "enabled"},
+                                      {"iblSampleCount", 100000}};
   for (const auto& [key, invalid] : invalidOptions.items()) {
     payload = validPayload();
     payload[key] = invalid;
