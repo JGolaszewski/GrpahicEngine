@@ -203,7 +203,7 @@ void EvaluateSplitSumIblComponents(float3 diffuseIrradiance, float3 prefilteredR
     specular = prefilteredRadiance * (f0 * brdfIntegration.x + brdfIntegration.y) * saturate(occlusion);
 }
 
-float BrdfSmithGgxCorrelated(float noV, float noL, float alpha)
+float BrdfSmithGgxDenominator(float noV, float noL, float alpha)
 {
     const float safeNoV = saturate(noV);
     const float safeNoL = saturate(noL);
@@ -211,8 +211,22 @@ float BrdfSmithGgxCorrelated(float noV, float noL, float alpha)
     const float alphaSquared = safeAlpha * safeAlpha;
     const float smithV = safeNoL * sqrt(max(alphaSquared + (1.0f - alphaSquared) * safeNoV * safeNoV, 0.0f));
     const float smithL = safeNoV * sqrt(max(alphaSquared + (1.0f - alphaSquared) * safeNoL * safeNoL, 0.0f));
-    const float denominator = smithV + smithL;
-    return denominator > BRDF_EPSILON ? (2.0f * safeNoV * safeNoL) / denominator : 0.0f;
+    return smithV + smithL;
+}
+
+float BrdfSmithGgxCorrelated(float noV, float noL, float alpha)
+{
+    const float denominator = BrdfSmithGgxDenominator(noV, noL, alpha);
+    return denominator > BRDF_EPSILON ? (2.0f * saturate(noV) * saturate(noL)) / denominator : 0.0f;
+}
+
+void PrismUpdateHalfVector(inout BrdfQuery query)
+{
+    const float3 sum = query.V + query.L;
+    const float scale = max(abs(sum.x), max(abs(sum.y), abs(sum.z)));
+    query.H = scale > 0.0f ? normalize(sum / scale) : query.N;
+    query.VoH = saturate(dot(query.V, query.H));
+    query.NoH = saturate(dot(query.N, query.H));
 }
 
 float3 BrdfLambert(float3 diffuseColor)
@@ -409,6 +423,21 @@ void EvaluateMicrofacetBrdfComponents(BrdfQuery query, float3 baseColor, float m
     const float3 diffuseColor = baseColor * (1.0f - saturate(metallic));
     diffuse = BrdfLambert(diffuseColor * (1.0f - fresnel * diffuseFresnelWeight));
     specular = fresnel * (distribution * geometry / specularDenominator);
+}
+
+// Returns specular already weighted by NoL to avoid dividing by a grazing incident cosine.
+void EvaluatePrismDirectComponents(BrdfQuery query, float3 baseColor, float metallic, float3 dielectricF0,
+    float alpha, float distribution, float diffuseFresnelWeight, out float3 diffuse, out float3 incidentSpecular)
+{
+    diffuse = 0.0f;
+    incidentSpecular = 0.0f;
+    if (query.NoV <= 0.0f || query.NoL <= 0.0f || query.NoH <= 0.0f) return;
+    const float3 f0 = lerp(dielectricF0, baseColor, saturate(metallic));
+    const float3 fresnel = BrdfFresnelSchlick(f0, query.VoH);
+    diffuse = BrdfLambert(baseColor * (1.0f - saturate(metallic)) * (1.0f - fresnel * diffuseFresnelWeight));
+    const float denominator = BrdfSmithGgxDenominator(query.NoV, query.NoL, alpha);
+    if (denominator > 0.0f)
+        incidentSpecular = fresnel * (distribution * (0.5f * (query.NoL / denominator)));
 }
 
 float3 EvaluateGgxBrdf(BrdfQuery query, float3 baseColor, float metallic, float3 dielectricF0, float alpha)

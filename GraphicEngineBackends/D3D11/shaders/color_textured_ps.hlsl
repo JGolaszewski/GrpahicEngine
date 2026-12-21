@@ -159,11 +159,11 @@ float3 EvaluatePrismNdfEnvironmentSpecular(float3 normal, float3 viewDirection, 
             const float noL = dot(normal, lightDirection);
             if (noL > BRDF_EPSILON)
             {
-                const float geometry = BrdfSmithGgxCorrelated(noV, noL, alpha);
+                const float smithDenominator = BrdfSmithGgxDenominator(noV, noL, alpha);
                 const float3 fresnel = BrdfFresnelSchlick(f0, voH);
                 const float3 radiance = g_EnvironmentPanorama.SampleLevel(
                     g_EnvironmentPanoramaSampler, BrdfEnvironmentUv(lightDirection), 0.0f).rgb;
-                accumulated += radiance * fresnel * (distribution * geometry * voH / (noV * noH));
+                accumulated += radiance * fresnel * (distribution * ((2.0f * noL / smithDenominator) * voH / noH));
             }
         }
         rotation = float2(rotation.x * golden.x - rotation.y * golden.y,
@@ -461,7 +461,7 @@ PS_OUTPUT main_ps(VS_OUTPUT input, bool isFrontFace : SV_IsFrontFace)
         float shadow   = SampleShadowPCF(i, input.worldPos, N, L);
 
 
-        const BrdfQuery query = BuildBrdfQuery(N, V, L);
+        BrdfQuery query = BuildBrdfQuery(N, V, L);
         const float3 brdfBaseColor = isSpecularGlossiness ? diffuseColor : baseColor;
         const float brdfMetallic = isSpecularGlossiness ? 0.0f : metallic;
         const float3 brdfF0 = isSpecularGlossiness ? specularF0 : dielectricF0;
@@ -470,6 +470,7 @@ PS_OUTPUT main_ps(VS_OUTPUT input, bool isFrontFace : SV_IsFrontFace)
         float3 specularBrdf;
         if (g_ModelFlags.y == 9u)
         {
+            PrismUpdateHalfVector(query);
             const float3 ndfTangent = BrdfTangentForNormal(N, materialTangent);
             const float ndfHandedness = dot(cross(N, ndfTangent), materialBitangent) < 0.0f ? -1.0f : 1.0f;
             const float3 ndfBitangent = cross(N, ndfTangent) * ndfHandedness;
@@ -487,8 +488,11 @@ PS_OUTPUT main_ps(VS_OUTPUT input, bool isFrontFace : SV_IsFrontFace)
                     PrismNdfGridUv(ndfCoord * 0.5f + 0.5f), 0.0f)
                 : PrismZernikeNdf(ndfCoord, g_NdfCoefficients, residual, g_NdfParams.x,
                     ((uint)g_NdfParams.z & 16u) != 0u);
-            EvaluateMicrofacetBrdfComponents(query, brdfBaseColor, brdfMetallic, brdfF0, alpha,
-                distribution, diffuseFresnelWeight, diffuseBrdf, specularBrdf);
+            float3 incidentSpecular;
+            EvaluatePrismDirectComponents(query, brdfBaseColor, brdfMetallic, brdfF0, alpha,
+                distribution, diffuseFresnelWeight, diffuseBrdf, incidentSpecular);
+            specAccum += incidentSpecular * lightColor * (intensity * attenuation * shadow);
+            specularBrdf = 0.0f;
         }
         else if (g_ModelFlags.y == 6u)
         {
