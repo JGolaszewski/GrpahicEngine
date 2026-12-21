@@ -16,6 +16,7 @@ before adding the caller-sampled **signed** residual (the v1.1 model contract),
 then clamps the sum at zero, masks outside the unit disk, and multiplies by the
 supplied projected-energy normalization. Legacy least-squares payloads keep the
 unclamped-basis interpretation.
+The v1.1 direct and environment shaders sample the same baked coefficient grid. Legacy direct lighting still evaluates the analytic basis.
 The caller owns residual texture sampling and must use identical coordinates,
 filtering, coefficient order, residual sign, and normalization in both material
 shader variants.

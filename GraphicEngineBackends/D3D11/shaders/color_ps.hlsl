@@ -417,11 +417,20 @@ PS_OUTPUT main_ps(VS_OUTPUT input, bool isFrontFace : SV_IsFrontFace)
                     : g_NdfResidual.SampleLevel(g_NdfResidualSampler, residualUv, 0.0f);
                 if (((uint)g_NdfParams.z & 2u) != 0u) residual *= smoothstep(0.0f, 0.1f, query.NoV);
             }
-            const float distribution = ((uint)g_NdfParams.z & 32u) != 0u
-                ? g_NdfDistribution.SampleLevel(g_NdfDistributionSampler,
-                    PrismNdfGridUv(ndfCoord * 0.5f + 0.5f), 0.0f)
-                : PrismZernikeNdf(ndfCoord, g_NdfCoefficients, residual, g_NdfParams.x,
-                    ((uint)g_NdfParams.z & 16u) != 0u);
+            float distribution = 0.0f;
+            if (dot(ndfCoord, ndfCoord) <= 1.0f)
+            {
+                if (((uint)g_NdfParams.z & 48u) != 0u)
+                {
+                    const float baseDistribution = g_NdfDistribution.SampleLevel(g_NdfDistributionSampler,
+                        PrismNdfGridUv(ndfCoord * 0.5f + 0.5f), 0.0f);
+                    distribution = max(baseDistribution + residual * g_NdfParams.x, 0.0f);
+                }
+                else
+                {
+                    distribution = PrismZernikeNdf(ndfCoord, g_NdfCoefficients, residual, g_NdfParams.x, false);
+                }
+            }
             float3 incidentSpecular;
             EvaluatePrismDirectComponents(query, brdfBaseColor, brdfMetallic, brdfF0, max(alpha, g_NdfParams.w),
                 distribution, diffuseFresnelWeight, diffuseBrdf, incidentSpecular);
