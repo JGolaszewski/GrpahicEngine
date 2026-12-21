@@ -74,6 +74,12 @@ SamplerState g_NdfDistributionSampler : register(s6);
 
 #include "environment_lighting.hlsli"
 
+float2 PrismNdfGridUv(float2 uv)
+{
+    // Decoder nodes include both endpoints. Sample them at the actual texel centers.
+    return ((uint)g_NdfParams.z & 16u) != 0u ? (uv * 127.0f + 0.5f) / 128.0f : uv;
+}
+
 float2 PrismNdfFilterUv(float2 uv)
 {
     const uint options = (uint)g_NdfParams.z;
@@ -84,6 +90,7 @@ float2 PrismNdfFilterUv(float2 uv)
         if (radius > 1.0e-6f) disk *= (asin(min(radius, 1.0f)) * (2.0f / 3.14159265359f)) / radius;
         uv = disk * 0.5f + 0.5f;
     }
+    uv = PrismNdfGridUv(uv);
     const float2 texel = uv * size - 0.5f;
     if ((options & 1u) == 0u) return uv;
     const float2 f = frac(texel);
@@ -131,7 +138,7 @@ float3 EvaluatePrismNdfEnvironmentSpecular(float3 normal, float3 viewDirection, 
         float2 residualDx;
         float2 residualDy;
         PrismNdfFilterGradients(uv, uvDx, uvDy, residualDx, residualDy);
-        const float baseDistribution = g_NdfDistribution.SampleLevel(g_NdfDistributionSampler, uv, 0.0f);
+        const float baseDistribution = g_NdfDistribution.SampleLevel(g_NdfDistributionSampler, PrismNdfGridUv(uv), 0.0f);
         const float sampledResidual = ((uint)g_NdfParams.z & 4u) != 0u
             ? g_NdfResidual.SampleGrad(g_NdfResidualSampler, residualUv, residualDx, residualDy)
             : g_NdfResidual.SampleLevel(g_NdfResidualSampler, residualUv, 0.0f);

@@ -297,3 +297,18 @@ TEST(PrismNdfMathTests, InvalidGridValuesAreRejected) {
   EXPECT_FALSE(Engine::Renderer::FitPrismNdfPayload(grid, payload, error));
   EXPECT_EQ(payload, original);
 }
+
+TEST(PrismNdfMathTests, DecoderGridNodesSampleAtTheirTexelCenters) {
+  Engine::PrismNdfData data;
+  data.baseNonnegative = true;
+  data.mipmappedResiduals = false;
+  data.residuals.assign(Engine::PrismNdfSampleCount, 0.0F);
+  constexpr uint32_t column = 111;
+  constexpr uint32_t row = 56;
+  data.residuals[row * Engine::PrismNdfGridSize + column] = 2.0F;
+  const auto mips = Engine::Renderer::BuildPrismNdfResidualMipChain(data.residuals);
+  constexpr float extent = static_cast<float>(Engine::PrismNdfGridSize - 1);
+  constexpr float x = 2.0F * column / extent - 1.0F;
+  constexpr float y = 2.0F * row / extent - 1.0F;
+  EXPECT_NEAR(Engine::Renderer::EvaluatePrismNdfPreview(data, mips, x, y, 0.02F, 1.0F), 2.0F, 1.0e-4F);
+}

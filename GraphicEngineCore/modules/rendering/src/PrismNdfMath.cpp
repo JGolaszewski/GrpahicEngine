@@ -191,6 +191,11 @@ auto MapPreviewResidualUv(const PrismNdfData& data, float x, float y) -> std::ar
   }
   float u = x * 0.5F + 0.5F;
   float v = y * 0.5F + 0.5F;
+  if (data.baseNonnegative) {
+    constexpr float size = static_cast<float>(PrismNdfGridSize);
+    u = (u * (size - 1.0F) + 0.5F) / size;
+    v = (v * (size - 1.0F) + 0.5F) / size;
+  }
   if (data.residualFilter == PrismNdfResidualFilter::QuinticUv) {
     const auto warp = [](float coordinate) {
       const float texel = coordinate * static_cast<float>(PrismNdfGridSize) - 0.5F;
