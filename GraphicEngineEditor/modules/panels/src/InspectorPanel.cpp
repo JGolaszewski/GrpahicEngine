@@ -323,7 +323,7 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
   const bool available = m_PrismGeneration.isAvailable && m_PrismGeneration.isAvailable();
   if (!available) {
     ImGui::TextDisabled(
-        "PRISM inference is unavailable in this build. Install the packaged model runtime to generate NDFs.");
+        "Generation requires a PRISM-enabled Editor. Saved PRISM materials can still render.");
   }
   if (m_PrismRequestId) {
     const bool cancelling = !m_PrismRequestEligible;
