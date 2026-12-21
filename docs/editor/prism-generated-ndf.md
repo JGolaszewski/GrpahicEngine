@@ -18,3 +18,6 @@ distribution in both direct lighting and IBL. Residual UV, mip and horizon optio
 Turning directional conditioning off leaves the anisotropy control unspecified unless the prompt sets it. The model
 can still predict an azimuth-dependent NDF. A prompt roughness control targets the predicted distribution, while the
 material's Roughness setting is a separate renderer control.
+
+PRISM generation changes the NDF only. The existing material supplies base color, metallic, Fresnel parameters,
+emission and textures. To compare distributions in rendered metals, keep those properties and the light fixed.
