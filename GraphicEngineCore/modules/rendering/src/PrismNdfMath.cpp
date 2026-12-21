@@ -471,12 +471,18 @@ auto ComputePrismProjectedEnergyNormalization(std::span<const float> grid, float
   double integral = 0.0;
   constexpr double radialStep = 1.0 / static_cast<double>(RadialQuadratureResolution);
   constexpr double angularStep = 2.0 * std::numbers::pi / static_cast<double>(AngularQuadratureResolution);
+  static const auto diskDirections = [] {
+    std::array<std::array<double, 2>, AngularQuadratureResolution> directions{};
+    for (uint32_t index = 0; index < AngularQuadratureResolution; ++index) {
+      const double angle = (static_cast<double>(index) + 0.5) * angularStep;
+      directions[index] = {std::cos(angle), std::sin(angle)};
+    }
+    return directions;
+  }();
   for (uint32_t radialIndex = 0; radialIndex < RadialQuadratureResolution; ++radialIndex) {
     const double radius = (static_cast<double>(radialIndex) + 0.5) * radialStep;
-    for (uint32_t angularIndex = 0; angularIndex < AngularQuadratureResolution; ++angularIndex) {
-      const double angle = (static_cast<double>(angularIndex) + 0.5) * angularStep;
-      integral +=
-          SampleGrid(grid, radius * std::cos(angle), radius * std::sin(angle)) * radius * radialStep * angularStep;
+    for (const auto& direction : diskDirections) {
+      integral += SampleGrid(grid, radius * direction[0], radius * direction[1]) * radius * radialStep * angularStep;
     }
   }
   if (!std::isfinite(integral) || integral <= 1.0e-12) {
