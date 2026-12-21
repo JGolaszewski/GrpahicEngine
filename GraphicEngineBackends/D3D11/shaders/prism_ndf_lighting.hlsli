@@ -47,8 +47,19 @@ float SamplePrismResidual(float2 uv, float2 uvDx, float2 uvDy)
     return residual;
 }
 
+void PrismFrameForNormal(float3 normal, float3 sourceTangent, float3 sourceBitangent, float handedness,
+    out float3 tangent, out float3 bitangent)
+{
+    const float3 projectedTangent = sourceTangent - normal * dot(normal, sourceTangent);
+    // When the shading normal aligns with T, the other material axis still defines the orientation.
+    const float3 fromBitangent = cross(sourceBitangent, normal) * handedness;
+    tangent = BrdfNormalizeOr(projectedTangent,
+        BrdfNormalizeOr(fromBitangent, BrdfTangentForNormal(normal, sourceTangent)));
+    bitangent = cross(normal, tangent) * handedness;
+}
+
 float3 EvaluatePrismNdfEnvironmentSpecular(float3 normal, float3 viewDirection, float3 tangent,
-    float3 bitangent, float3 f0, float alpha, float2 pixelPosition)
+    float3 bitangent, float handedness, float3 f0, float alpha, float2 pixelPosition)
 {
     static const uint SAMPLE_COUNT = 128u;
     static const float GOLDEN_COS = -0.737368878f;
@@ -58,9 +69,9 @@ float3 EvaluatePrismNdfEnvironmentSpecular(float3 normal, float3 viewDirection, 
     const float horizonNoV = saturate(dot(normal, viewDirection));
     if (horizonNoV <= BRDF_EPSILON) return 0.0f;
     const float noV = max(horizonNoV, BRDF_EPSILON);
-    const float3 localTangent = BrdfTangentForNormal(normal, tangent);
-    const float handedness = dot(cross(normal, localTangent), bitangent) < 0.0f ? -1.0f : 1.0f;
-    const float3 localBitangent = cross(normal, localTangent) * handedness;
+    float3 localTangent;
+    float3 localBitangent;
+    PrismFrameForNormal(normal, tangent, bitangent, handedness, localTangent, localBitangent);
     const float phase = frac(sin(dot(pixelPosition, float2(12.9898f, 78.233f))) * 43758.5453f) * 2.0f * BRDF_PI;
     float2 rotation = float2(cos(phase), sin(phase));
     // The per-pixel phase only stratifies Monte Carlo samples; it is not a texture footprint.

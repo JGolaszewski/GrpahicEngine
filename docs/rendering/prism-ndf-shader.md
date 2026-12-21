@@ -144,3 +144,7 @@ This estimate uses the selected basis-only or full NDF at level zero. Direct eva
 against the microfacet cosine factors before multiplying by the incident cosine, and IBL uses the corresponding ratio.
 
 For v1.1, the unfiltered basis-only mode computes its own level-zero projected normalization. The original full-grid scale remains in the material asset.
+
+PRISM orientation follows the mesh material tangent and its handedness. Normal-map UV transforms still affect the
+normal-map frame. After normal mapping, PRISM reprojects the material tangent onto the perturbed normal and uses the
+material bitangent as the orientation reference when the tangent projection degenerates.

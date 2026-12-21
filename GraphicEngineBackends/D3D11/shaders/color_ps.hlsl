@@ -292,9 +292,9 @@ PS_OUTPUT main_ps(VS_OUTPUT input, bool isFrontFace : SV_IsFrontFace)
         if (g_ModelFlags.y == 9u)
         {
             PrismUpdateHalfVector(query);
-            const float3 ndfTangent = BrdfTangentForNormal(N, tangent);
-            const float ndfHandedness = dot(cross(N, ndfTangent), bitangent) < 0.0f ? -1.0f : 1.0f;
-            const float3 ndfBitangent = cross(N, ndfTangent) * ndfHandedness;
+            float3 ndfTangent;
+            float3 ndfBitangent;
+            PrismFrameForNormal(N, tangent, bitangent, tangentHandedness, ndfTangent, ndfBitangent);
             const float2 ndfCoord = float2(dot(query.H, ndfTangent), dot(query.H, ndfBitangent));
             const float2 residualUv = PrismNdfFilterUv(ndfCoord * 0.5f + 0.5f);
             float residual = 0.0f;
@@ -398,7 +398,7 @@ PS_OUTPUT main_ps(VS_OUTPUT input, bool isFrontFace : SV_IsFrontFace)
                     iblF0, saturate(dot(N, viewDirection)), saturate(roughness));
                 ambientDiffuse = irradiance * diffuseColor * lerp(1.0f, 1.0f - fresnel, diffuseFresnelWeight) / BRDF_PI;
             }
-            ambientSpecular = EvaluatePrismNdfEnvironmentSpecular(N, viewDirection, tangent, bitangent,
+            ambientSpecular = EvaluatePrismNdfEnvironmentSpecular(N, viewDirection, tangent, bitangent, tangentHandedness,
                 iblF0, alpha, input.pos.xy);
         }
         else if (g_ModelFlags.y != 1u)
