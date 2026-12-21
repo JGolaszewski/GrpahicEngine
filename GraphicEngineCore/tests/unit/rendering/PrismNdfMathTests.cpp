@@ -320,10 +320,11 @@ TEST(PrismNdfMathTests, CookedFilterUsesTheSelectedReconstructionAndPreservesPro
   data.residuals.assign(Engine::PrismNdfSampleCount, 0.0F);
   constexpr size_t center = 64 * Engine::PrismNdfGridSize + 64;
   data.residuals[center] = 8.0F;
-  const auto full = Engine::Renderer::BuildFilteredPrismNdf(data);
+  data.filterDecodedNdf = true;
+  const auto full = Engine::Renderer::BuildCookedPrismNdf(data);
   ASSERT_EQ(full.size(), Engine::PrismNdfSampleCount);
   data.residualsEnabled = false;
-  const auto basis = Engine::Renderer::BuildFilteredPrismNdf(data);
+  const auto basis = Engine::Renderer::BuildCookedPrismNdf(data);
   ASSERT_EQ(basis.size(), full.size());
   EXPECT_GT(full[center], basis[center]);
   EXPECT_LT(full[center], 2.0F * basis[center]);

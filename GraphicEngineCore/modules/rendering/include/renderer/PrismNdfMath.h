@@ -28,8 +28,12 @@ ENGINE_API auto BuildPrismNdfResidualMipChain(std::span<const float> residuals) 
 /// Computes the basis-only unit-energy scale for a v1.1 payload.
 ENGINE_API auto ComputePrismBasisNormalization(const PrismNdfData& data) -> float;
 
-/// Reconstructs and smooths the selected NDF on its disk, returning projected-normalized samples.
-ENGINE_API auto BuildFilteredPrismNdf(const PrismNdfData& data) -> std::vector<float>;
+/// Translates the disk grid with bilinear zero-fill and masks the destination disk.
+ENGINE_API auto TranslatePrismNdfGrid(std::span<const float> grid, const std::array<float, 2>& sourceOffset)
+    -> std::vector<float>;
+
+/// Reconstructs, centers and optionally smooths the selected NDF, then normalizes projected energy.
+ENGINE_API auto BuildCookedPrismNdf(const PrismNdfData& data) -> std::vector<float>;
 
 /// Samples a cooked projected-disk grid using the decoder node convention.
 ENGINE_API auto SamplePrismNdfGrid(std::span<const float> grid, float x, float y) -> float;

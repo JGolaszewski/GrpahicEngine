@@ -125,13 +125,15 @@ TEST(PrismNdfInferenceComponentsTests, DirectionalRecenterMovesGridCentroidAndKe
   const double recenteredOffset = std::abs(centerX / mass);
   EXPECT_GT(initialOffset, 0.15);
   EXPECT_LT(recenteredOffset, initialOffset * 0.7);
-  EXPECT_NE(output.residuals, residual);
+  EXPECT_EQ(output.residuals, residual);
+  EXPECT_TRUE(output.UsesCookedDistribution());
 
-  const auto residualMips = Renderer::BuildPrismNdfResidualMipChain(output.residuals);
-  ASSERT_FALSE(residualMips.empty());
-  const float previewAtRecenteredHorizon = Renderer::EvaluatePrismNdfPreview(
-      output, residualMips, 0.9F, 0.0F, 1.0F / static_cast<float>(PrismNdfGridSize), 1.0F);
-  EXPECT_NEAR(previewAtRecenteredHorizon, 0.0F, 0.03F);
+  for (const bool withResidual : {false, true}) {
+    output.residualsEnabled = withResidual;
+    const auto cooked = Renderer::BuildCookedPrismNdf(output);
+    ASSERT_EQ(cooked.size(), PrismNdfSampleCount);
+    EXPECT_NEAR(Renderer::SamplePrismNdfGrid(cooked, 0.9F, 0.0F), 0.0F, 0.03F);
+  }
 }
 
 TEST(PrismNdfInferenceServiceTests, PublicApiIsAvailableInEveryBuild) {

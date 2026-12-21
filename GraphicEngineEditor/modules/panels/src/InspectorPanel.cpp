@@ -401,12 +401,12 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
   }
   if (m_PrismPreviewDirty) {
     auto previewData = *m_PrismPreview;
-    if (previewData.baseNonnegative && !previewData.residualsEnabled && !previewData.filterDecodedNdf) {
+    if (previewData.baseNonnegative && !previewData.residualsEnabled && !previewData.UsesCookedDistribution()) {
       previewData.normalization = Engine::Renderer::ComputePrismBasisNormalization(previewData);
     }
     const auto residualMipChain = Engine::Renderer::BuildPrismNdfResidualMipChain(previewData.residuals);
-    const auto filteredGrid = m_PrismPreview->filterDecodedNdf
-                                  ? Engine::Renderer::BuildFilteredPrismNdf(*m_PrismPreview)
+    const auto filteredGrid = m_PrismPreview->UsesCookedDistribution()
+                                  ? Engine::Renderer::BuildCookedPrismNdf(*m_PrismPreview)
                                   : std::vector<float>{};
     m_PrismPreviewMaximum = 0.0F;
     for (uint32_t y = 0; y < Engine::PrismNdfGridSize; ++y) {
@@ -414,7 +414,7 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
         const float px = 2.0F * static_cast<float>(x) / static_cast<float>(Engine::PrismNdfGridSize - 1) - 1.0F;
         const float py = 2.0F * static_cast<float>(y) / static_cast<float>(Engine::PrismNdfGridSize - 1) - 1.0F;
         const size_t index = static_cast<size_t>(y) * Engine::PrismNdfGridSize + x;
-        m_PrismPreviewHeatmap[index] = m_PrismPreview->filterDecodedNdf
+        m_PrismPreviewHeatmap[index] = m_PrismPreview->UsesCookedDistribution()
             ? Engine::Renderer::SamplePrismNdfGrid(filteredGrid, px, py)
             : Engine::Renderer::EvaluatePrismNdfPreview(previewData, residualMipChain, px, py,
                   2.0F / static_cast<float>(Engine::PrismNdfGridSize - 1), 1.0F);
@@ -434,7 +434,7 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
         }
         const float nz = std::sqrt(1.0F - radiusSquared);
         const float nDotL = (std::max)(0.0F, nx * light[0] + ny * light[1] + nz * light[2]);
-        const float ndf = m_PrismPreview->filterDecodedNdf
+        const float ndf = m_PrismPreview->UsesCookedDistribution()
             ? Engine::Renderer::SamplePrismNdfGrid(filteredGrid, nx, ny)
             : Engine::Renderer::EvaluatePrismNdfPreview(previewData, residualMipChain, nx, ny,
                                                                     2.0F / static_cast<float>(sphereSteps), nz);

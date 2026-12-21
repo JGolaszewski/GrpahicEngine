@@ -27,8 +27,8 @@ auto CreateNdfResidualTexture(nvrhi::IDevice* device) -> nvrhi::TextureHandle {
 
 auto BuildNdfDistribution(const PrismNdfData& payload, float normalization) -> std::array<float, PrismNdfSampleCount> {
   std::array<float, PrismNdfSampleCount> distribution{};
-  if (payload.filterDecodedNdf) {
-    const auto filtered = BuildFilteredPrismNdf(payload);
+  if (payload.UsesCookedDistribution()) {
+    const auto filtered = BuildCookedPrismNdf(payload);
     std::ranges::copy(filtered, distribution.begin());
     return distribution;
   }

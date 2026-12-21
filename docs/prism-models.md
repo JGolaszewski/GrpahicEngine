@@ -83,9 +83,9 @@ keeps the learned coefficients and residual directly; no second polynomial fit
 is performed. The v1.1 reconstruction is
 `max(max(zernike(coefficients), 0) + residual, 0) * unitDiskMask`. The separate
 `baseNonnegative` payload flag preserves this activation order in direct,
-environment, preview, and saved-material paths. Directional requests use
-bilinear zero-fill centroid recentering outside ONNX and preserve the returned
-coefficients by encoding the recentered grid in the residual samples.
+environment, preview, and saved-material paths. Directional requests store a disk-space centering offset alongside unchanged decoder
+coefficients and residual samples. The renderer and preview use bilinear zero-fill
+to center the selected reconstruction before normalization.
 
 ## Runtime boundary
 

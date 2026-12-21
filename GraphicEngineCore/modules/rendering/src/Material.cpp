@@ -68,7 +68,7 @@ float EstimatePrismSmithAlpha(const PrismNdfData& data) {
   sampledData.horizonFade = false;
   sampledData.mipmappedResiduals = false;
   const std::vector<std::vector<float>> residualLevels{sampledData.residuals};
-  const auto filtered = data.filterDecodedNdf ? BuildFilteredPrismNdf(data) : std::vector<float>{};
+  const auto filtered = data.UsesCookedDistribution() ? BuildCookedPrismNdf(data) : std::vector<float>{};
   constexpr size_t azimuthCount = 64;
   constexpr size_t polarCount = 32;
   constexpr double azimuthStep = 2.0 * std::numbers::pi / azimuthCount;
@@ -82,7 +82,7 @@ float EstimatePrismSmithAlpha(const PrismNdfData& data) {
       const double phi = (static_cast<double>(azimuth) + 0.5) * azimuthStep;
       const float x = static_cast<float>(radius * std::cos(phi));
       const float y = static_cast<float>(radius * std::sin(phi));
-      const double distribution = data.filterDecodedNdf
+      const double distribution = data.UsesCookedDistribution()
                                       ? SamplePrismNdfGrid(filtered, x, y)
                                       : EvaluatePrismNdfPreview(sampledData, residualLevels, x, y, 1.0F, 1.0F);
       if (std::isfinite(distribution)) {
@@ -152,14 +152,14 @@ void Material::SetProperties(const MaterialProperties& properties) {
   MaterialGpu constants = BuildMaterialGpu(properties);
   constants.NdfParams.w = m_Constants.NdfParams.w;
   if (properties.GeneratedNdf && properties.GeneratedNdf->baseNonnegative &&
-      !properties.GeneratedNdf->residualsEnabled && !properties.GeneratedNdf->filterDecodedNdf) {
+      !properties.GeneratedNdf->residualsEnabled && !properties.GeneratedNdf->UsesCookedDistribution()) {
     constants.NdfParams.x = properties.GeneratedNdf == m_GeneratedNdf
                                 ? m_Constants.NdfParams.x
                                 : ComputePrismBasisNormalization(*properties.GeneratedNdf);
   }
   if (properties.GeneratedNdf != m_GeneratedNdf) {
     constants.NdfParams.w = properties.GeneratedNdf &&
-                                    (properties.GeneratedNdf->baseNonnegative || properties.GeneratedNdf->filterDecodedNdf)
+                                    (properties.GeneratedNdf->baseNonnegative || properties.GeneratedNdf->UsesCookedDistribution())
                                 ? EstimatePrismSmithAlpha(*properties.GeneratedNdf)
                                 : 0.0F;
     m_GeneratedNdf = properties.GeneratedNdf;

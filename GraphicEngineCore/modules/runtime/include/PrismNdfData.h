@@ -32,6 +32,10 @@ struct PrismNdfData {
   bool mipmappedResiduals = true;  ///< Uses screen-space gradients to select signed-residual mip levels.
   bool equalAngleResiduals = true; ///< Remaps only the residual lookup radius to equal angular steps.
   bool filterDecodedNdf = false;  ///< Applies disk-aware smoothing to the selected reconstructed distribution.
+  std::array<float, 2> centerOffset{}; ///< Source disk translation for non-destructive directional centering.
+  [[nodiscard]] auto UsesCookedDistribution() const noexcept -> bool {
+    return filterDecodedNdf || centerOffset[0] != 0.0F || centerOffset[1] != 0.0F;
+  }
   auto operator==(const PrismNdfData& other) const noexcept -> bool = default;
 };
 
@@ -39,6 +43,10 @@ struct PrismNdfData {
 inline auto HasValidPrismNdfStorage(const PrismNdfData& data) noexcept -> bool {
   if (data.residuals.size() != PrismNdfSampleCount || !std::isfinite(data.normalization) ||
       data.normalization <= 0.0F) {
+    return false;
+  }
+  if (!std::isfinite(data.centerOffset[0]) || !std::isfinite(data.centerOffset[1]) ||
+      std::abs(data.centerOffset[0]) > 1.0F || std::abs(data.centerOffset[1]) > 1.0F) {
     return false;
   }
   double basisBound = 0.0;

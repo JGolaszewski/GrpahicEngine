@@ -322,7 +322,40 @@ auto ComputePrismBasisNormalization(const PrismNdfData& data) -> float {
   return ComputePrismProjectedEnergyNormalization(grid, normalization, error) ? normalization : data.normalization;
 }
 
-auto BuildFilteredPrismNdf(const PrismNdfData& data) -> std::vector<float> {
+auto TranslatePrismNdfGrid(std::span<const float> grid, const std::array<float, 2>& sourceOffset)
+    -> std::vector<float> {
+  if (grid.size() != PrismNdfSampleCount) {
+    return {};
+  }
+  constexpr int extent = static_cast<int>(PrismNdfGridSize) - 1;
+  std::vector<float> result(PrismNdfSampleCount);
+  const auto at = [grid](int column, int row) {
+    if (column < 0 || column > extent || row < 0 || row > extent) {
+      return 0.0;
+    }
+    return static_cast<double>(grid[static_cast<size_t>(row) * PrismNdfGridSize + static_cast<size_t>(column)]);
+  };
+  for (int row = 0; row <= extent; ++row) {
+    for (int column = 0; column <= extent; ++column) {
+      const int x = 2 * column - extent;
+      const int y = 2 * row - extent;
+      if (x * x + y * y > extent * extent) {
+        continue;
+      }
+      const double sx = column + static_cast<double>(sourceOffset[0]) * extent * 0.5;
+      const double sy = row + static_cast<double>(sourceOffset[1]) * extent * 0.5;
+      const int x0 = static_cast<int>(std::floor(sx));
+      const int y0 = static_cast<int>(std::floor(sy));
+      const double top = std::lerp(at(x0, y0), at(x0 + 1, y0), sx - x0);
+      const double bottom = std::lerp(at(x0, y0 + 1), at(x0 + 1, y0 + 1), sx - x0);
+      result[static_cast<size_t>(row) * PrismNdfGridSize + static_cast<size_t>(column)] =
+          static_cast<float>(std::lerp(top, bottom, sy - y0));
+    }
+  }
+  return result;
+}
+
+auto BuildCookedPrismNdf(const PrismNdfData& data) -> std::vector<float> {
   if (data.residuals.size() != PrismNdfSampleCount) {
     return {};
   }
@@ -335,8 +368,12 @@ auto BuildFilteredPrismNdf(const PrismNdfData& data) -> std::vector<float> {
     return x * x + y * y <= extent * extent;
   };
   const auto indexOf = [](int row, int column) { return static_cast<size_t>(row * size + column); };
-  const auto grid = ReconstructPrismNdfGrid(data, data.residualsEnabled);
-  std::vector<float> filtered(PrismNdfSampleCount);
+  auto grid = ReconstructPrismNdfGrid(data, data.residualsEnabled);
+  if (data.centerOffset[0] != 0.0F || data.centerOffset[1] != 0.0F) {
+    grid = TranslatePrismNdfGrid(grid, data.centerOffset);
+  }
+  std::vector<float> filtered = grid;
+  if (data.filterDecodedNdf) {
   for (int row = 0; row < size; ++row) {
     for (int column = 0; column < size; ++column) {
       if (!inDisk(row, column)) {
@@ -356,6 +393,7 @@ auto BuildFilteredPrismNdf(const PrismNdfData& data) -> std::vector<float> {
       }
       filtered[indexOf(row, column)] = static_cast<float>(sum / totalWeight);
     }
+  }
   }
   float normalization = 0.0F;
   std::string error;

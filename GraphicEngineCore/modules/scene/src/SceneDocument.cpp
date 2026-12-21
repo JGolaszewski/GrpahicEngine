@@ -234,7 +234,7 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
   KnownKeys(value,
             {"gridSize", "degree", "dataVersion", "directional", "prompt", "modelVersion", "exporterVersion",
              "normalization", "zernikeCoefficients", "residuals", "baseNonnegative", "residualsEnabled", "residualFilter", "horizonFade",
-             "mipmappedResiduals", "equalAngleResiduals", "filterDecodedNdf"},
+             "mipmappedResiduals", "equalAngleResiduals", "filterDecodedNdf", "centerOffset"},
             warnings, "generatedNdf");
   for (const char* required :
        {"gridSize", "degree", "dataVersion", "normalization", "zernikeCoefficients", "residuals"}) {
@@ -281,6 +281,10 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
       return false;
     }
     serializedResiduals.push_back(static_cast<float>(number));
+  }
+  if (value.contains("centerOffset") &&
+      !ReadFloatArray(value.at("centerOffset"), generated.data.centerOffset, "generatedNdf.centerOffset", error)) {
+    return false;
   }
   const uint32_t serializedVersion = generated.dataVersion;
   if (generated.gridSize == PrismNdfGridSize && generated.dataVersion >= 2 &&
@@ -698,7 +702,8 @@ auto MaterialJson(const SceneMaterialDocument& material) -> Json {
                               {"horizonFade", generated.data.horizonFade},
                               {"mipmappedResiduals", generated.data.mipmappedResiduals},
                               {"equalAngleResiduals", generated.data.equalAngleResiduals},
-                              {"filterDecodedNdf", generated.data.filterDecodedNdf}};
+                              {"filterDecodedNdf", generated.data.filterDecodedNdf},
+                              {"centerOffset", generated.data.centerOffset}};
   }
   return result;
 }
