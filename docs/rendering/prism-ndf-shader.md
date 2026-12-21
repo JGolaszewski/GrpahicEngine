@@ -41,6 +41,8 @@ When mipmapping is enabled, direct and environment residual samples use screen-s
 gradients with the mipmapped anisotropic sampler (8x maximum); disabling it selects level zero. Each
 residual lookup still uses one hardware texture sample. Horizon fade multiplies
 only the signed residual by `smoothstep(0, 0.1, saturate(dot(N,V)))`.
+New v1.1 predictions default to a view-independent NDF. The optional
+horizon fade is an artistic control that changes the BRDF under a view/light swap.
 Bit 4 marks payloads whose coefficient base is nonnegative before residual
 addition. The flag is persisted with the generated NDF and defaults off for
 existing payloads.

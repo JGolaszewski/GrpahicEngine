@@ -58,6 +58,7 @@ inline auto BuildPrismNdfPayloadFromComponents(std::span<const float> coefficien
   PrismNdfData result;
   result.baseNonnegative = true;
   result.equalAngleResiduals = false;
+  result.horizonFade = false;
   std::ranges::copy(coefficients, result.zernikeCoefficients.begin());
   result.residuals.assign(residual.begin(), residual.end());
   std::vector<float> reconstructed(PrismNdfSampleCount, 0.0F);
