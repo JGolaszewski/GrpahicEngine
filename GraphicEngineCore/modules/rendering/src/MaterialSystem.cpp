@@ -9,7 +9,7 @@
 
 namespace Engine::Renderer {
 namespace {
-auto CreateNdfResidualTexture(nvrhi::IDevice* device) -> nvrhi::TextureHandle {
+auto CreateNdfTexture(nvrhi::IDevice* device, bool residual) -> nvrhi::TextureHandle {
   if (device == nullptr) {
     return nullptr;
   }
@@ -18,9 +18,9 @@ auto CreateNdfResidualTexture(nvrhi::IDevice* device) -> nvrhi::TextureHandle {
       .setWidth(PrismNdfGridSize)
       .setHeight(PrismNdfGridSize)
       .setArraySize(1)
-      .setMipLevels(8)
+      .setMipLevels(residual ? 8 : 1)
       .setFormat(nvrhi::Format::R32_FLOAT)
-      .setDebugName("Material_PrismNdfResidual")
+      .setDebugName(residual ? "Material_PrismNdfResidual" : "Material_PrismNdfDistribution")
       .enableAutomaticStateTracking(nvrhi::ResourceStates::ShaderResource);
   return device->createTexture(desc);
 }
@@ -132,8 +132,8 @@ MaterialSystem::MaterialSystem(nvrhi::IDevice* device, nvrhi::ShaderHandle stand
                                                             nvrhi::BindingLayoutItem::Sampler(5),
                                                         });
   m_StandardLayout = m_Device->createBindingLayout(layoutDesc);
-  m_FallbackNdfResidual = CreateNdfResidualTexture(m_Device);
-  m_FallbackNdfDistribution = CreateNdfResidualTexture(m_Device);
+  m_FallbackNdfResidual = CreateNdfTexture(m_Device, true);
+  m_FallbackNdfDistribution = CreateNdfTexture(m_Device, false);
   nvrhi::SamplerDesc residualSamplerDesc;
   residualSamplerDesc.setAddressU(nvrhi::SamplerAddressMode::Clamp)
       .setAddressV(nvrhi::SamplerAddressMode::Clamp)
@@ -149,7 +149,8 @@ MaterialSystem::MaterialSystem(nvrhi::IDevice* device, nvrhi::ShaderHandle stand
       const std::array<float, PrismNdfSampleCount> zeroResidual{};
       commandList->open();
       UploadNdfResidual(commandList, m_FallbackNdfResidual, zeroResidual);
-      UploadNdfResidual(commandList, m_FallbackNdfDistribution, zeroResidual);
+      commandList->writeTexture(m_FallbackNdfDistribution, 0, 0, zeroResidual.data(),
+                                PrismNdfGridSize * sizeof(float), 0);
       commandList->close();
       m_Device->executeCommandList(commandList);
       m_Device->waitForIdle();
@@ -186,8 +187,8 @@ auto MaterialSystem::RegisterMaterial(std::shared_ptr<Material> material) -> boo
   material->m_OcclusionTexture = m_FallbackColor;
   material->m_EmissiveTexture = m_FallbackColor;
   if (material->GetProperties().GeneratedNdf) {
-    MaterialBackendAccess::SetNdfResidualTexture(*material, CreateNdfResidualTexture(m_Device));
-    MaterialBackendAccess::SetNdfDistributionTexture(*material, CreateNdfResidualTexture(m_Device));
+    MaterialBackendAccess::SetNdfResidualTexture(*material, CreateNdfTexture(m_Device, true));
+    MaterialBackendAccess::SetNdfDistributionTexture(*material, CreateNdfTexture(m_Device, false));
   }
   material->m_DefaultBaseColorTexture = m_FallbackColor;
   material->m_DefaultNormalTexture = m_FallbackNormal;
@@ -237,10 +238,10 @@ void MaterialSystem::UpdateDirtyMaterials(nvrhi::ICommandList* commandList) {
         if (updateNdf) {
           if (properties.GeneratedNdf) {
             if (residualTexture == nullptr) {
-              residualTexture = CreateNdfResidualTexture(m_Device);
+              residualTexture = CreateNdfTexture(m_Device, true);
             }
             if (distributionTexture == nullptr) {
-              distributionTexture = CreateNdfResidualTexture(m_Device);
+              distributionTexture = CreateNdfTexture(m_Device, false);
             }
             if (residualTexture == nullptr || distributionTexture == nullptr) {
               ++it;
@@ -265,8 +266,9 @@ void MaterialSystem::UpdateDirtyMaterials(nvrhi::ICommandList* commandList) {
         }
         if (updateNdf && properties.GeneratedNdf) {
           UploadNdfResidual(commandList, residualTexture, properties.GeneratedNdf->residuals);
-          UploadNdfResidual(commandList, distributionTexture,
-                            BuildNdfDistribution(*properties.GeneratedNdf, material->m_Constants.NdfParams.x));
+          const auto distribution = BuildNdfDistribution(*properties.GeneratedNdf, material->m_Constants.NdfParams.x);
+          commandList->writeTexture(distributionTexture, 0, 0, distribution.data(), PrismNdfGridSize * sizeof(float),
+                                    0);
         }
         commandList->writeBuffer(constantBuffer, &material->m_Constants, sizeof(MaterialGpu));
         if (updateNdf) {
