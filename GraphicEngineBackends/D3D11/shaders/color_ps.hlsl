@@ -303,7 +303,13 @@ PS_OUTPUT main_ps(VS_OUTPUT input, bool isFrontFace : SV_IsFrontFace)
                 if (((uint)g_NdfParams.z & 2u) != 0u) residual *= smoothstep(0.0f, 0.1f, query.NoV);
             }
             float distribution = 0.0f;
-            if (dot(ndfCoord, ndfCoord) <= 1.0f)
+            [branch]
+            if (((uint)g_NdfParams.z & 128u) != 0u)
+            {
+                distribution = SamplePrismNdfFootprint(g_NdfDistribution, g_NdfDistributionSampler, ndfCoord,
+                    ddx_fine(ndfCoord), ddy_fine(ndfCoord), ((uint)g_NdfParams.z & 64u) != 0u);
+            }
+            else if (dot(ndfCoord, ndfCoord) <= 1.0f)
             {
                 if (((uint)g_NdfParams.z & 48u) != 0u)
                 {

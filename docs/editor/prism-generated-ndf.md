@@ -29,3 +29,8 @@ projected radius. It works with basis-only or full reconstruction without retrai
 lobe. A setting of zero disables it. Positive strength takes precedence over whole-grid smoothing and leaves a
 directional lobe or a profile without a detected ring alone. The result is projected-normalized, and the original
 prediction stays editable. This setting can be used with or without the signed residual.
+
+**Direct-light NDF antialiasing** averages 16 samples of the complete NDF over the projected pixel footprint in
+the shading frame. It includes the selected basis/residual, centering, isotropy and smoothing before sampling.
+Exterior disk coverage contributes zero. The setting affects direct-light D, while IBL still integrates over
+incident directions. The diagnostic heatmap shows the underlying distribution at level zero.

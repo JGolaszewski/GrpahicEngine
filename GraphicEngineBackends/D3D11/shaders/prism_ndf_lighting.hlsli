@@ -1,6 +1,8 @@
 #ifndef ENGINE_PRISM_NDF_LIGHTING
 #define ENGINE_PRISM_NDF_LIGHTING
 
+#include "prism_ndf_footprint.hlsli"
+
 float2 PrismNdfGridUv(float2 uv)
 {
     // Decoder nodes include both endpoints. Sample them at the actual texel centers.

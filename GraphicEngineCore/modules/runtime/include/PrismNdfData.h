@@ -35,8 +35,9 @@ struct PrismNdfData {
   std::array<float, 2> centerOffset{}; ///< Source disk translation for non-destructive directional centering.
   bool forceIsotropic = false; ///< Azimuthally averages the selected reconstruction before rendering.
   float ringFilterStrength = 0.0F; ///< Blend with a disk filter only across a detected concentric ring, in [0,1].
+  bool filterPixelFootprint = false; ///< Integrates the complete NDF over the direct-light pixel footprint.
   [[nodiscard]] auto UsesCookedDistribution() const noexcept -> bool {
-    return filterDecodedNdf || ringFilterStrength > 0.0F || forceIsotropic || centerOffset[0] != 0.0F || centerOffset[1] != 0.0F;
+    return filterDecodedNdf || ringFilterStrength > 0.0F || filterPixelFootprint || forceIsotropic || centerOffset[0] != 0.0F || centerOffset[1] != 0.0F;
   }
   auto operator==(const PrismNdfData& other) const noexcept -> bool = default;
 };

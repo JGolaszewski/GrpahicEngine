@@ -333,6 +333,7 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
     ImGui::BeginDisabled(ringFilter > 0.0F);
     drawNdfOption("Smooth reconstructed NDF", &Engine::PrismNdfData::filterDecodedNdf);
     ImGui::EndDisabled();
+    drawNdfOption("Direct-light NDF antialiasing", &Engine::PrismNdfData::filterPixelFootprint);
     drawNdfOption("Horizon fade", &Engine::PrismNdfData::horizonFade);
     drawNdfOption("Mipmapped sampling", &Engine::PrismNdfData::mipmappedResiduals);
     const bool usesLegacyUv = m_PrismPreview ? !m_PrismPreview->baseNonnegative

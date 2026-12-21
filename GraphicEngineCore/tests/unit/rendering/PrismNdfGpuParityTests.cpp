@@ -44,8 +44,11 @@ struct GpuCase {
   float residual = 0.0F;
   float normalization = 1.0F;
   uint32_t clampBaseNonnegative = 0;
+  uint32_t footprintMode = 0;
+  std::array<float, 2> dx{};
+  std::array<float, 2> dy{};
 };
-static_assert(sizeof(GpuCase) == 212);
+static_assert(sizeof(GpuCase) == 232);
 
 auto Factorial(uint32_t value) -> double {
   double result = 1.0;
@@ -74,6 +77,20 @@ auto IndependentBasis(uint32_t n, int32_t m, double x, double y) -> double {
 }
 
 auto Reference(const GpuCase& testCase) -> double {
+  if (testCase.footprintMode != 0) {
+    double sum = 0.0;
+    for (const double u : {-0.375, -0.125, 0.125, 0.375}) {
+      for (const double v : {-0.375, -0.125, 0.125, 0.375}) {
+        const double x = testCase.x + u * testCase.dx[0] + v * testCase.dy[0];
+        const double y = testCase.y + u * testCase.dx[1] + v * testCase.dy[1];
+        const double radius = std::hypot(x, y);
+        if (radius <= 1.0) {
+          sum += testCase.footprintMode == 2 ? 2.0 + radius : 2.0 + x + 0.5 * y;
+        }
+      }
+    }
+    return sum / 16.0;
+  }
   uint32_t index = 0;
   double base = 0.0;
   for (uint32_t n = 0; n <= Engine::PrismNdfDegree; ++n) {
@@ -312,6 +329,54 @@ TEST(PrismNdfGpuParityTests, NvidiaD3D11MatchesIndependentDoubleReferenceForAllT
   }
   cases.push_back(allTerms);
 
+  // The actual GPU footprint sampler uses this affine texture, so bilinear
+  // interpolation has a closed-form double-precision oracle at every tap.
+  for (const auto& center : {std::array{0.25F, -0.4F}, std::array{0.987F, 0.11F}, std::array{1.4F, 0.1F}}) {
+    for (const uint32_t mode : {1U, 2U}) {
+      GpuCase testCase;
+      testCase.x = center[0];
+      testCase.y = center[1];
+      testCase.footprintMode = mode;
+      cases.push_back(testCase);
+      testCase.dx = {0.26F, -0.03F};
+      testCase.dy = {0.035F, 0.17F};
+      cases.push_back(testCase);
+    }
+  }
+
+  constexpr uint32_t gridSize = Engine::PrismNdfGridSize;
+  constexpr float extent = static_cast<float>(gridSize - 1);
+  std::vector<float> affineGrid(Engine::PrismNdfSampleCount);
+  for (uint32_t row = 0; row < gridSize; ++row) {
+    for (uint32_t column = 0; column < gridSize; ++column) {
+      affineGrid[static_cast<size_t>(row) * gridSize + column] =
+          0.5F + (2.0F * static_cast<float>(column) + static_cast<float>(row)) / extent;
+    }
+  }
+  D3D11_TEXTURE2D_DESC textureDesc{};
+  textureDesc.Width = gridSize;
+  textureDesc.Height = gridSize;
+  textureDesc.MipLevels = 1;
+  textureDesc.ArraySize = 1;
+  textureDesc.Format = DXGI_FORMAT_R32_FLOAT;
+  textureDesc.SampleDesc.Count = 1;
+  textureDesc.Usage = D3D11_USAGE_IMMUTABLE;
+  textureDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+  const D3D11_SUBRESOURCE_DATA gridData{affineGrid.data(), gridSize * sizeof(float), 0};
+  ComPtr<ID3D11Texture2D> texture;
+  ASSERT_HRESULT_SUCCEEDED(device->CreateTexture2D(&textureDesc, &gridData, &texture));
+  ComPtr<ID3D11ShaderResourceView> gridView;
+  ASSERT_HRESULT_SUCCEEDED(device->CreateShaderResourceView(texture.Get(), nullptr, &gridView));
+  D3D11_SAMPLER_DESC samplerDesc{};
+  samplerDesc.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+  samplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+  samplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+  samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+  samplerDesc.ComparisonFunc = D3D11_COMPARISON_NEVER;
+  samplerDesc.MaxAnisotropy = 1;
+  ComPtr<ID3D11SamplerState> gridSampler;
+  ASSERT_HRESULT_SUCCEEDED(device->CreateSamplerState(&samplerDesc, &gridSampler));
+
   ComPtr<ID3D11Buffer> inputBuffer;
   ASSERT_HRESULT_SUCCEEDED(MakeStructuredBuffer(device.Get(), cases.data(), sizeof(GpuCase),
                                                 static_cast<uint32_t>(cases.size()), D3D11_BIND_SHADER_RESOURCE,
@@ -334,15 +399,17 @@ TEST(PrismNdfGpuParityTests, NvidiaD3D11MatchesIndependentDoubleReferenceForAllT
   ComPtr<ID3D11UnorderedAccessView> outputView;
   ASSERT_HRESULT_SUCCEEDED(device->CreateUnorderedAccessView(outputBuffer.Get(), &outputViewDescription, &outputView));
 
-  ID3D11ShaderResourceView* inputViews[] = {inputView.Get()};
+  ID3D11ShaderResourceView* inputViews[] = {inputView.Get(), gridView.Get()};
+  ID3D11SamplerState* samplers[] = {gridSampler.Get()};
   ID3D11UnorderedAccessView* outputViews[] = {outputView.Get()};
   context->CSSetShader(shader.Get(), nullptr, 0);
-  context->CSSetShaderResources(0, 1, inputViews);
+  context->CSSetShaderResources(0, 2, inputViews);
+  context->CSSetSamplers(0, 1, samplers);
   context->CSSetUnorderedAccessViews(0, 1, outputViews, nullptr);
   context->Dispatch((static_cast<UINT>(cases.size()) + 63U) / 64U, 1, 1);
-  ID3D11ShaderResourceView* nullInput[] = {nullptr};
+  ID3D11ShaderResourceView* nullInput[] = {nullptr, nullptr};
   ID3D11UnorderedAccessView* nullOutput[] = {nullptr};
-  context->CSSetShaderResources(0, 1, nullInput);
+  context->CSSetShaderResources(0, 2, nullInput);
   context->CSSetUnorderedAccessViews(0, 1, nullOutput, nullptr);
 
   D3D11_BUFFER_DESC readbackDescription{};
