@@ -472,6 +472,9 @@ struct PrismNdfInferenceService::Impl {
       const std::array<int64_t, 2> embeddingShape{1, 1024};
       const std::array<int64_t, 2> latentShape{1, 16};
       const std::array<int64_t, 2> controlsShape{1, 7};
+      const std::array<int64_t, 2> coefficientShape{1, static_cast<int64_t>(PrismNdfCoefficientCount)};
+      const std::array<int64_t, 4> residualShape{1, 1, static_cast<int64_t>(PrismNdfGridSize),
+                                                 static_cast<int64_t>(PrismNdfGridSize)};
       const std::array<int64_t, 2> gridShape{1, 16384};
       auto controlFeatures = Runtime::Detail::ParsePrismControlFeatures(prompt, directional);
 
