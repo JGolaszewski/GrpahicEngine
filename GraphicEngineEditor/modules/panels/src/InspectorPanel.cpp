@@ -443,6 +443,8 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
     m_PrismPreviewDirty = false;
   }
   ImGui::TextUnformatted("NDF heatmap");
+  ImGui::TextUnformatted("NDF visualization (relative scale)");
+  ImGui::TextDisabled("The sphere diagram visualizes the distribution without the scene BRDF or lighting.");
   const float cell = 3.0F;
   const ImVec2 heatmapOrigin = ImGui::GetCursorScreenPos();
   const ImVec2 heatmapSize(cell * Engine::PrismNdfGridSize, cell * Engine::PrismNdfGridSize);
