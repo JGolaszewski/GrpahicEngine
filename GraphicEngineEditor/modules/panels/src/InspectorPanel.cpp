@@ -485,11 +485,10 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
       generated.prompt = m_PrismPreviewPrompt;
       generated.modelVersion = "PRISM release model";
       generated.exporterVersion = "PRISM grid / degree-8 Zernike fit";
-      EmitEvent(std::make_unique<PrismNdfApplyRequestedEvent>(entity, materialGuid, std::move(generated)));
-      if (m_AssetFeedbackSucceeded) {
+      EmitEvent(std::make_unique<PrismNdfApplyRequestedEvent>(entity, materialGuid, std::move(generated), [this] {
         m_PrismEditorRequested = false;
         m_PrismPreviewFromSaved = true;
-      }
+      }));
     }
     ImGui::SameLine();
     if (ImGui::Button("Discard preview")) {
