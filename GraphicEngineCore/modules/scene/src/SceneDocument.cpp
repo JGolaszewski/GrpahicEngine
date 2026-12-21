@@ -282,21 +282,18 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
     }
     serializedResiduals.push_back(static_cast<float>(number));
   }
-  if (value.contains("centerOffset") &&
+  const uint32_t serializedVersion = generated.dataVersion;
+  if (serializedVersion >= 4 && value.contains("centerOffset") &&
       !ReadFloatArray(value.at("centerOffset"), generated.data.centerOffset, "generatedNdf.centerOffset", error)) {
     return false;
   }
-  const uint32_t serializedVersion = generated.dataVersion;
   if (generated.gridSize == PrismNdfGridSize && generated.dataVersion >= 2 &&
       generated.dataVersion <= PrismNdfDataVersion &&
       serializedResiduals.size() == PrismNdfSampleCount) {
     generated.data.residuals = std::move(serializedResiduals);
-    // Version 2 stored an unclamped fitted polynomial. Preserve that behavior
-    // when upgrading it to the version 3 payload contract.
-    if (generated.dataVersion == 2) {
-      generated.data.baseNonnegative = false;
-      generated.dataVersion = PrismNdfDataVersion;
-    }
+    // Versions 1 and 2 stored an unclamped fit. Version 3 introduced activation metadata
+    // but had no non-destructive cook settings; those fields default off on migration.
+    generated.dataVersion = PrismNdfDataVersion;
   } else if (generated.gridSize == 64 && generated.dataVersion == 1 && serializedResiduals.size() == size_t{64} * 64 &&
              PrismNdfGridSize != 64) {
     // Schema-v9 assets stored the residual over a 64x64 grid. Preserve those
@@ -385,6 +382,10 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
                                                      {"filterDecodedNdf", &generated.data.filterDecodedNdf},
                                                      {"forceIsotropic", &generated.data.forceIsotropic}}}) {
     if (value.contains(key)) {
+      const auto name = std::string_view(key);
+      if (serializedVersion < 4 && (name == "filterDecodedNdf" || name == "forceIsotropic")) {
+        continue;
+      }
       if (!value.at(key).is_boolean()) {
         error = std::string("generatedNdf.") + key + " must be a boolean";
         return false;

@@ -9,13 +9,13 @@
 
 namespace Engine {
 
-/// Version 3 PRISM NDF payload shared by serialized materials and the renderer.
+/// Version 4 PRISM NDF payload shared by serialized materials and the renderer.
 /// Residual samples use a 128x128 row-major grid; scene loading migrates version 1 64x64 payloads.
 inline constexpr uint32_t PrismNdfGridSize = 128;
 inline constexpr uint32_t PrismNdfDegree = 8;
 inline constexpr uint32_t PrismNdfCoefficientCount = 45;
 inline constexpr uint32_t PrismNdfSampleCount = PrismNdfGridSize * PrismNdfGridSize;
-inline constexpr uint32_t PrismNdfDataVersion = 3;
+inline constexpr uint32_t PrismNdfDataVersion = 4;
 
 enum class PrismNdfResidualFilter : uint8_t { Bilinear = 0, QuinticUv = 1 };
 
