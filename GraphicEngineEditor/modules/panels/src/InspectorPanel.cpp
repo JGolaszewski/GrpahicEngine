@@ -461,7 +461,13 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
     m_PrismPreviewDirty = false;
   }
   ImGui::TextUnformatted("NDF heatmap");
-  ImGui::TextUnformatted("NDF visualization (relative scale)");
+  ImGui::TextUnformatted("NDF visualization");
+  ImGui::Checkbox("Fixed heatmap scale", &m_PrismUseFixedHeatmapScale);
+  if (m_PrismUseFixedHeatmapScale) {
+    ImGui::DragFloat("Heatmap maximum", &m_PrismFixedHeatmapMaximum, 0.05F, 0.001F, 1.0e6F, "%.3f",
+                     ImGuiSliderFlags_AlwaysClamp);
+  }
+  const float heatmapMaximum = m_PrismUseFixedHeatmapScale ? m_PrismFixedHeatmapMaximum : m_PrismPreviewMaximum;
   ImGui::TextDisabled("The sphere diagram visualizes the distribution without the scene BRDF or lighting.");
   const float cell = 3.0F;
   const ImVec2 heatmapOrigin = ImGui::GetCursorScreenPos();
@@ -473,7 +479,7 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
       const size_t index = static_cast<size_t>(y) * Engine::PrismNdfGridSize + x;
       const ImVec2 min(heatmapOrigin.x + cell * static_cast<float>(x), heatmapOrigin.y + cell * static_cast<float>(y));
       draw->AddRectFilled(min, ImVec2(min.x + cell, min.y + cell),
-                          HeatColor(m_PrismPreviewHeatmap[index], m_PrismPreviewMaximum));
+                          HeatColor(m_PrismPreviewHeatmap[index], heatmapMaximum));
     }
   }
 
