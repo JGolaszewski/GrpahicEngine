@@ -37,7 +37,8 @@ horizon fade, bit 2 enables mipmapped residual sampling, and bit 3 enables equal
 mapping for legacy payloads. PRISM v1.1 residuals share the coefficients' projected-disk encoding and do not use that remap. Quintic UV applies `6f^5 - 15f^4 + 10f^3` independently per coordinate
 before the linear sample. Equal-angle mapping remaps the residual lookup radius as
 `asin(r)/(pi/2)` without changing the source grid. The residual texture contains
-eight levels, 128x128 through 1x1, formed by averaging signed 2x2 footprints.
+eight levels, 128x128 through 1x1, formed by averaging signed 2x2 footprints. For v1.1 the averaging carries
+disk coverage so invalid samples do not dilute valid signed values.
 When mipmapping is enabled, direct and environment residual samples use screen-space
 gradients with the mipmapped anisotropic sampler (8x maximum); disabling it selects level zero. Each
 residual lookup still uses one hardware texture sample. Horizon fade multiplies

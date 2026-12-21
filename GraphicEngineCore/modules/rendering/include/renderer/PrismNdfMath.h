@@ -23,7 +23,8 @@ ENGINE_API auto EvaluatePrismZernikeBasis(uint32_t coefficientIndex, double x, d
 
 /// Builds the complete power-of-two mip chain for a signed residual grid by averaging each 2x2 footprint.
 /// Returns an empty chain unless the input contains exactly PrismNdfSampleCount samples.
-ENGINE_API auto BuildPrismNdfResidualMipChain(std::span<const float> residuals) -> std::vector<std::vector<float>>;
+ENGINE_API auto BuildPrismNdfResidualMipChain(std::span<const float> residuals, bool useDiskCoverage = false)
+    -> std::vector<std::vector<float>>;
 
 /// Computes the basis-only unit-energy scale for a v1.1 payload.
 ENGINE_API auto ComputePrismBasisNormalization(const PrismNdfData& data) -> float;

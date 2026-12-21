@@ -57,9 +57,9 @@ auto BuildNdfDistribution(const PrismNdfData& payload, float normalization) -> s
 }
 
 void UploadNdfResidual(nvrhi::ICommandList* commandList, const nvrhi::TextureHandle& texture,
-                       std::span<const float> residuals) {
+                       std::span<const float> residuals, bool useDiskCoverage = false) {
   if (commandList != nullptr && texture != nullptr && residuals.size() == PrismNdfSampleCount) {
-    const auto levels = BuildPrismNdfResidualMipChain(residuals);
+    const auto levels = BuildPrismNdfResidualMipChain(residuals, useDiskCoverage);
     uint32_t size = PrismNdfGridSize;
     for (uint32_t mip = 0; mip < levels.size(); ++mip) {
       commandList->writeTexture(texture, 0, mip, levels[mip].data(), size * sizeof(float), 0);
@@ -265,7 +265,8 @@ void MaterialSystem::UpdateDirtyMaterials(nvrhi::ICommandList* commandList) {
           continue;
         }
         if (updateNdf && properties.GeneratedNdf) {
-          UploadNdfResidual(commandList, residualTexture, properties.GeneratedNdf->residuals);
+          UploadNdfResidual(commandList, residualTexture, properties.GeneratedNdf->residuals,
+                            properties.GeneratedNdf->baseNonnegative);
           const auto distribution = BuildNdfDistribution(*properties.GeneratedNdf, material->m_Constants.NdfParams.x);
           commandList->writeTexture(distributionTexture, 0, 0, distribution.data(), PrismNdfGridSize * sizeof(float),
                                     0);

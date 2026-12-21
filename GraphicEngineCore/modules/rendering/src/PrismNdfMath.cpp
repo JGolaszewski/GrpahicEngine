@@ -157,24 +157,53 @@ auto EvaluatePrismZernikeBasis(uint32_t coefficientIndex, double x, double y) no
   return 0.0;
 }
 
-auto BuildPrismNdfResidualMipChain(std::span<const float> residuals) -> std::vector<std::vector<float>> {
+auto BuildPrismNdfResidualMipChain(std::span<const float> residuals, bool useDiskCoverage)
+    -> std::vector<std::vector<float>> {
   if (residuals.size() != PrismNdfSampleCount) {
     return {};
   }
   std::vector<std::vector<float>> levels;
   levels.emplace_back(residuals.begin(), residuals.end());
+  std::vector<float> coverage;
+  if (useDiskCoverage) {
+    constexpr int extent = static_cast<int>(PrismNdfGridSize) - 1;
+    coverage.resize(PrismNdfSampleCount);
+    for (int row = 0; row <= extent; ++row) {
+      for (int column = 0; column <= extent; ++column) {
+        const int x = 2 * column - extent;
+        const int y = 2 * row - extent;
+        coverage[static_cast<size_t>(row) * PrismNdfGridSize + static_cast<size_t>(column)] =
+            x * x + y * y <= extent * extent ? 1.0F : 0.0F;
+      }
+    }
+  }
   uint32_t size = PrismNdfGridSize;
   while (size > 1) {
     const uint32_t nextSize = size / 2;
     auto& previous = levels.back();
     std::vector<float> next(static_cast<size_t>(nextSize) * nextSize);
+    std::vector<float> nextCoverage(useDiskCoverage ? next.size() : 0);
     for (uint32_t y = 0; y < nextSize; ++y) {
       for (uint32_t x = 0; x < nextSize; ++x) {
         const size_t top = (static_cast<size_t>(y) * 2U) * size + static_cast<size_t>(x) * 2U;
-        next[static_cast<size_t>(y) * nextSize + x] =
-            0.25F * (previous[top] + previous[top + 1] + previous[top + size] + previous[top + size + 1]);
+        const size_t target = static_cast<size_t>(y) * nextSize + x;
+        if (useDiskCoverage) {
+          const std::array<size_t, 4> footprint{top, top + 1, top + size, top + size + 1};
+          float total = 0.0F;
+          float weighted = 0.0F;
+          for (const size_t index : footprint) {
+            total += coverage[index];
+            weighted += previous[index] * coverage[index];
+          }
+          nextCoverage[target] = total * 0.25F;
+          next[target] = total > 0.0F ? weighted / total : 0.0F;
+        } else {
+          next[target] =
+              0.25F * (previous[top] + previous[top + 1] + previous[top + size] + previous[top + size + 1]);
+        }
       }
     }
+    coverage = std::move(nextCoverage);
     levels.push_back(std::move(next));
     size = nextSize;
   }

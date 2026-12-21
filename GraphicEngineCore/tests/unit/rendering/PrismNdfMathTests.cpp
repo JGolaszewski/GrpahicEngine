@@ -354,3 +354,21 @@ TEST(PrismNdfMathTests, IsotropyOverrideUsesOnlyTheProjectedRadius) {
   EXPECT_GT(a, 0.0F);
   EXPECT_FLOAT_EQ(a, b);
 }
+
+TEST(PrismNdfMathTests, DecoderResidualMipsExcludeInvalidDiskSamples) {
+  std::vector<float> samples(Engine::PrismNdfSampleCount);
+  constexpr int extent = static_cast<int>(Engine::PrismNdfGridSize) - 1;
+  for (int y = 0; y <= extent; ++y) {
+    for (int x = 0; x <= extent; ++x) {
+      const int dx = 2 * x - extent;
+      const int dy = 2 * y - extent;
+      if (dx * dx + dy * dy <= extent * extent) {
+        samples[static_cast<size_t>(y) * Engine::PrismNdfGridSize + static_cast<size_t>(x)] = -2.0F;
+      }
+    }
+  }
+  const auto mips = Engine::Renderer::BuildPrismNdfResidualMipChain(samples, true);
+  ASSERT_FALSE(mips.empty());
+  ASSERT_EQ(mips.back().size(), 1U);
+  EXPECT_FLOAT_EQ(mips.back().front(), -2.0F);
+}

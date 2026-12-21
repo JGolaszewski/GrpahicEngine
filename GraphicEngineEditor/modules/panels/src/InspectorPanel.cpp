@@ -418,7 +418,8 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
     if (previewData.baseNonnegative && !previewData.residualsEnabled && !previewData.UsesCookedDistribution()) {
       previewData.normalization = Engine::Renderer::ComputePrismBasisNormalization(previewData);
     }
-    const auto residualMipChain = Engine::Renderer::BuildPrismNdfResidualMipChain(previewData.residuals);
+    const auto residualMipChain = Engine::Renderer::BuildPrismNdfResidualMipChain(previewData.residuals,
+                                                                                  previewData.baseNonnegative);
     const auto filteredGrid = m_PrismPreview->UsesCookedDistribution()
                                   ? Engine::Renderer::BuildCookedPrismNdf(*m_PrismPreview)
                                   : std::vector<float>{};
