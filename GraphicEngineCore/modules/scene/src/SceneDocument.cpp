@@ -234,7 +234,7 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
   KnownKeys(value,
             {"gridSize", "degree", "dataVersion", "directional", "prompt", "modelVersion", "exporterVersion",
              "normalization", "zernikeCoefficients", "residuals", "baseNonnegative", "residualsEnabled", "residualFilter", "horizonFade",
-             "mipmappedResiduals", "equalAngleResiduals", "filterDecodedNdf", "centerOffset", "forceIsotropic"},
+             "mipmappedResiduals", "equalAngleResiduals", "filterDecodedNdf", "centerOffset", "forceIsotropic", "ringFilterStrength"},
             warnings, "generatedNdf");
   for (const char* required :
        {"gridSize", "degree", "dataVersion", "normalization", "zernikeCoefficients", "residuals"}) {
@@ -283,6 +283,9 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
     serializedResiduals.push_back(static_cast<float>(number));
   }
   const uint32_t serializedVersion = generated.dataVersion;
+  if (serializedVersion >= 5 && !ReadNumber(value, "ringFilterStrength", generated.data.ringFilterStrength, error)) {
+    return false;
+  }
   if (serializedVersion >= 4 && value.contains("centerOffset") &&
       !ReadFloatArray(value.at("centerOffset"), generated.data.centerOffset, "generatedNdf.centerOffset", error)) {
     return false;
@@ -706,7 +709,8 @@ auto MaterialJson(const SceneMaterialDocument& material) -> Json {
                               {"equalAngleResiduals", generated.data.equalAngleResiduals},
                               {"filterDecodedNdf", generated.data.filterDecodedNdf},
                               {"centerOffset", generated.data.centerOffset},
-                              {"forceIsotropic", generated.data.forceIsotropic}};
+                              {"forceIsotropic", generated.data.forceIsotropic},
+                              {"ringFilterStrength", generated.data.ringFilterStrength}};
   }
   return result;
 }

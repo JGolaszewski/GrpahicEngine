@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <utility>
 
 namespace Engine::Renderer {
@@ -385,6 +386,76 @@ auto TranslatePrismNdfGrid(std::span<const float> grid, const std::array<float, 
   return result;
 }
 
+namespace {
+struct PrismRingBand {
+  double inner;
+  double outer;
+};
+
+// The radial detector is only valid for a near-centered, near-circular lobe.
+auto FindPrismRingBand(std::span<const float> grid) -> std::optional<PrismRingBand> {
+  double mass = 0.0;
+  double meanX = 0.0;
+  double meanY = 0.0;
+  double xx = 0.0;
+  double yy = 0.0;
+  double xy = 0.0;
+  constexpr double extent = PrismNdfGridSize - 1;
+  for (uint32_t row = 0; row < PrismNdfGridSize; ++row) {
+    const double y = 2.0 * row / extent - 1.0;
+    for (uint32_t column = 0; column < PrismNdfGridSize; ++column) {
+      const double x = 2.0 * column / extent - 1.0;
+      const double d = grid[static_cast<size_t>(row) * PrismNdfGridSize + column];
+      mass += d;
+      meanX += d * x;
+      meanY += d * y;
+      xx += d * x * x;
+      yy += d * y * y;
+      xy += d * x * y;
+    }
+  }
+  if (!(mass > 0.0) || std::hypot(meanX, meanY) > 0.04 * mass) {
+    return {};
+  }
+  xx -= meanX * meanX / mass;
+  yy -= meanY * meanY / mass;
+  xy -= meanX * meanY / mass;
+  const double trace = xx + yy;
+  const double spread = std::hypot(xx - yy, 2.0 * xy);
+  // Covariance eigenvalue ratio above 1.15 indicates authored azimuthal structure.
+  if (!(trace > 0.0) || spread > trace * (0.15 / 2.15)) {
+    return {};
+  }
+
+  constexpr double step = 0.005;
+  constexpr size_t angularSamples = 256;
+  std::array<double, 145> profile{};
+  for (size_t sample = 0; sample < angularSamples; ++sample) {
+    const double phi = 2.0 * std::numbers::pi * static_cast<double>(sample) / angularSamples;
+    const double x = std::cos(phi);
+    const double y = std::sin(phi);
+    for (size_t bin = 0; bin < profile.size(); ++bin) {
+      const double r = static_cast<double>(bin) * step;
+      profile[bin] += SampleGrid(grid, r * x, r * y) / angularSamples;
+    }
+  }
+  const double peak = *std::ranges::max_element(profile);
+  double bestRise = 0.001 * peak;
+  std::optional<PrismRingBand> ring;
+  for (size_t trough = 32; trough <= 102; ++trough) {
+    for (size_t crest = trough + 3; crest <= trough + 14; ++crest) {
+      const double rise = profile[crest] - profile[trough];
+      if (rise > bestRise && profile[trough - 4] > profile[trough] + 0.5 * rise &&
+          profile[crest + 4] < profile[crest] - 0.5 * rise) {
+        bestRise = rise;
+        ring = PrismRingBand{static_cast<double>(trough) * step, static_cast<double>(crest) * step};
+      }
+    }
+  }
+  return ring;
+}
+} // namespace
+
 auto BuildCookedPrismNdf(const PrismNdfData& data) -> std::vector<float> {
   if (data.residuals.size() != PrismNdfSampleCount) {
     return {};
@@ -403,7 +474,8 @@ auto BuildCookedPrismNdf(const PrismNdfData& data) -> std::vector<float> {
     grid = TranslatePrismNdfGrid(grid, data.centerOffset);
   }
   std::vector<float> filtered = grid;
-  if (data.filterDecodedNdf) {
+  const auto ring = data.ringFilterStrength > 0.0F ? FindPrismRingBand(grid) : std::nullopt;
+  if ((data.ringFilterStrength == 0.0F && data.filterDecodedNdf) || ring) {
     for (int row = 0; row < size; ++row) {
       for (int column = 0; column < size; ++column) {
         if (!inDisk(row, column)) {
@@ -423,7 +495,15 @@ auto BuildCookedPrismNdf(const PrismNdfData& data) -> std::vector<float> {
             totalWeight += weight;
           }
         }
-        filtered[indexOf(row, column)] = static_cast<float>(sum / totalWeight);
+        const auto index = indexOf(row, column);
+        double blend = 1.0;
+        if (ring) {
+          const double radius = std::hypot(2.0 * column - extent, 2.0 * row - extent) / extent;
+          const double edge = std::min(radius - ring->inner + 0.04, ring->outer + 0.04 - radius);
+          const double t = std::clamp(edge / 0.035, 0.0, 1.0);
+          blend = data.ringFilterStrength * t * t * (3.0 - 2.0 * t);
+        }
+        filtered[index] = static_cast<float>(std::lerp(static_cast<double>(grid[index]), sum / totalWeight, blend));
       }
     }
   }

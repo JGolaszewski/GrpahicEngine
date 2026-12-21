@@ -9,13 +9,13 @@
 
 namespace Engine {
 
-/// Version 4 PRISM NDF payload shared by serialized materials and the renderer.
+/// Version 5 PRISM NDF payload shared by serialized materials and the renderer.
 /// Residual samples use a 128x128 row-major grid; scene loading migrates version 1 64x64 payloads.
 inline constexpr uint32_t PrismNdfGridSize = 128;
 inline constexpr uint32_t PrismNdfDegree = 8;
 inline constexpr uint32_t PrismNdfCoefficientCount = 45;
 inline constexpr uint32_t PrismNdfSampleCount = PrismNdfGridSize * PrismNdfGridSize;
-inline constexpr uint32_t PrismNdfDataVersion = 4;
+inline constexpr uint32_t PrismNdfDataVersion = 5;
 
 enum class PrismNdfResidualFilter : uint8_t { Bilinear = 0, QuinticUv = 1 };
 
@@ -34,8 +34,9 @@ struct PrismNdfData {
   bool filterDecodedNdf = false;  ///< Applies disk-aware smoothing to the selected reconstructed distribution.
   std::array<float, 2> centerOffset{}; ///< Source disk translation for non-destructive directional centering.
   bool forceIsotropic = false; ///< Azimuthally averages the selected reconstruction before rendering.
+  float ringFilterStrength = 0.0F; ///< Blend with a disk filter only across a detected concentric ring, in [0,1].
   [[nodiscard]] auto UsesCookedDistribution() const noexcept -> bool {
-    return filterDecodedNdf || forceIsotropic || centerOffset[0] != 0.0F || centerOffset[1] != 0.0F;
+    return filterDecodedNdf || ringFilterStrength > 0.0F || forceIsotropic || centerOffset[0] != 0.0F || centerOffset[1] != 0.0F;
   }
   auto operator==(const PrismNdfData& other) const noexcept -> bool = default;
 };
@@ -44,6 +45,9 @@ struct PrismNdfData {
 inline auto HasValidPrismNdfStorage(const PrismNdfData& data) noexcept -> bool {
   if (data.residuals.size() != PrismNdfSampleCount || !std::isfinite(data.normalization) ||
       data.normalization <= 0.0F) {
+    return false;
+  }
+  if (!std::isfinite(data.ringFilterStrength) || data.ringFilterStrength < 0.0F || data.ringFilterStrength > 1.0F) {
     return false;
   }
   if (!std::isfinite(data.centerOffset[0]) || !std::isfinite(data.centerOffset[1]) ||

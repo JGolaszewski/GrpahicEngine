@@ -372,3 +372,43 @@ TEST(PrismNdfMathTests, DecoderResidualMipsExcludeInvalidDiskSamples) {
   ASSERT_EQ(mips.back().size(), 1U);
   EXPECT_FLOAT_EQ(mips.back().front(), -2.0F);
 }
+
+TEST(PrismNdfMathTests, RingFilterTargetsAClosedAnnularReboundAndPreservesProjectedMass) {
+  Engine::PrismNdfData data;
+  data.baseNonnegative = true;
+  data.residuals.resize(Engine::PrismNdfSampleCount);
+  constexpr double extent = Engine::PrismNdfGridSize - 1;
+  for (uint32_t row = 0; row < Engine::PrismNdfGridSize; ++row) {
+    for (uint32_t column = 0; column < Engine::PrismNdfGridSize; ++column) {
+      const double r = std::hypot(2.0 * column / extent - 1.0, 2.0 * row / extent - 1.0);
+      if (r <= 1.0) {
+        const double ring = (r - 0.275) / 0.016;
+        data.residuals[static_cast<size_t>(row) * Engine::PrismNdfGridSize + column] =
+            static_cast<float>(std::exp(-80.0 * r * r) + 0.04 * std::exp(-ring * ring));
+      }
+    }
+  }
+  const auto originalResiduals = data.residuals;
+  const auto original = Engine::Renderer::BuildCookedPrismNdf(data);
+  data.ringFilterStrength = 0.5F;
+  const auto filtered = Engine::Renderer::BuildCookedPrismNdf(data);
+  ASSERT_EQ(original.size(), Engine::PrismNdfSampleCount);
+  ASSERT_EQ(filtered.size(), original.size());
+  const auto relativeRing = [](const auto& grid) {
+    return Engine::Renderer::SamplePrismNdfGrid(grid, 0.275F, 0.0F) /
+           Engine::Renderer::SamplePrismNdfGrid(grid, 0.0F, 0.0F);
+  };
+  EXPECT_LT(relativeRing(filtered), relativeRing(original));
+  EXPECT_EQ(data.residuals, originalResiduals);
+  EXPECT_EQ(Engine::Renderer::SamplePrismNdfGrid(filtered, 1.01F, 0.0F), 0.0F);
+  float normalization = 0.0F;
+  std::string error;
+  ASSERT_TRUE(Engine::Renderer::ComputePrismProjectedEnergyNormalization(filtered, normalization, error)) << error;
+  EXPECT_NEAR(normalization, 1.0F, 1.0e-5F);
+
+  std::ranges::fill(data.residuals, 0.0F);
+  data.zernikeCoefficients[0] = 1.0F;
+  const auto constant = Engine::Renderer::BuildCookedPrismNdf(data);
+  data.ringFilterStrength = 0.0F;
+  EXPECT_EQ(constant, Engine::Renderer::BuildCookedPrismNdf(data));
+}

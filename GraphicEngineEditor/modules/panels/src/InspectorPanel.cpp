@@ -304,23 +304,35 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
       }
       m_PrismPreviewDirty = true;
     }
+    const auto setNdfOption = [&](auto member, auto value) {
+      if (m_PrismPreview) {
+        auto updated = std::make_shared<Engine::PrismNdfData>(*m_PrismPreview);
+        updated.get()->*member = value;
+        m_PrismPreview = std::move(updated);
+      }
+      if (material.generatedNdf && m_PrismPreviewFromSaved) {
+        material.generatedNdf->data.*member = value;
+        materialChanged = true;
+      }
+      m_PrismPreviewDirty = true;
+    };
+    const auto getNdfOption = [&](auto member) {
+      return m_PrismPreview ? m_PrismPreview.get()->*member : material.generatedNdf->data.*member;
+    };
     const auto drawNdfOption = [&](const char* label, bool Engine::PrismNdfData::* member) {
-      bool enabled = m_PrismPreview ? m_PrismPreview.get()->*member : material.generatedNdf->data.*member;
+      bool enabled = getNdfOption(member);
       if (ImGui::Checkbox(label, &enabled)) {
-        if (m_PrismPreview) {
-          auto updated = std::make_shared<Engine::PrismNdfData>(*m_PrismPreview);
-          updated.get()->*member = enabled;
-          m_PrismPreview = std::move(updated);
-        }
-        if (material.generatedNdf && m_PrismPreviewFromSaved) {
-          material.generatedNdf->data.*member = enabled;
-          materialChanged = true;
-        }
-        m_PrismPreviewDirty = true;
+        setNdfOption(member, enabled);
       }
     };
     drawNdfOption("Enforce rotational isotropy", &Engine::PrismNdfData::forceIsotropic);
+    float ringFilter = getNdfOption(&Engine::PrismNdfData::ringFilterStrength);
+    if (ImGui::SliderFloat("Local ring filter", &ringFilter, 0.0F, 1.0F, "%.2f", ImGuiSliderFlags_AlwaysClamp)) {
+      setNdfOption(&Engine::PrismNdfData::ringFilterStrength, ringFilter);
+    }
+    ImGui::BeginDisabled(ringFilter > 0.0F);
     drawNdfOption("Smooth reconstructed NDF", &Engine::PrismNdfData::filterDecodedNdf);
+    ImGui::EndDisabled();
     drawNdfOption("Horizon fade", &Engine::PrismNdfData::horizonFade);
     drawNdfOption("Mipmapped sampling", &Engine::PrismNdfData::mipmappedResiduals);
     const bool usesLegacyUv = m_PrismPreview ? !m_PrismPreview->baseNonnegative

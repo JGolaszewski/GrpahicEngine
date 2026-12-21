@@ -24,3 +24,8 @@ emission and textures. To compare distributions in rendered metals, keep those p
 
 **Enforce rotational isotropy** azimuthally averages the selected NDF and makes its lookup depend only on the
 projected radius. It works with basis-only or full reconstruction without retraining and does not change model data.
+
+**Local ring filter** blends the disk-aware five-tap filter only across a detected dip and rebound in a near-circular
+lobe. A setting of zero disables it. Positive strength takes precedence over whole-grid smoothing and leaves a
+directional lobe or a profile without a detected ring alone. The result is projected-normalized, and the original
+prediction stays editable. This setting can be used with or without the signed residual.

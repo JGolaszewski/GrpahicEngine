@@ -161,6 +161,7 @@ TEST(ScenePersistenceTests, GeneratedNdfCoefficientsResidualAndPromptRoundTrip) 
   material.generatedNdf->data.centerOffset = {0.12F, -0.07F};
   material.generatedNdf->data.filterDecodedNdf = true;
   material.generatedNdf->data.forceIsotropic = true;
+  material.generatedNdf->data.ringFilterStrength = 0.5F;
   material.generatedNdf->prompt = "brushed cobalt metal, fine anisotropic grain";
   material.generatedNdf->modelVersion = "prism-models-v1";
   material.generatedNdf->exporterVersion = "decoder-v2";
@@ -203,6 +204,7 @@ TEST(ScenePersistenceTests, GeneratedNdfCoefficientsResidualAndPromptRoundTrip) 
   EXPECT_EQ(restored.data.centerOffset, material.generatedNdf->data.centerOffset);
   EXPECT_EQ(restored.data.filterDecodedNdf, material.generatedNdf->data.filterDecodedNdf);
   EXPECT_EQ(restored.data.forceIsotropic, material.generatedNdf->data.forceIsotropic);
+  EXPECT_FLOAT_EQ(restored.data.ringFilterStrength, 0.5F);
   EXPECT_EQ(restored.prompt, material.generatedNdf->prompt);
   EXPECT_EQ(restored.modelVersion, "prism-models-v1");
   EXPECT_EQ(restored.exporterVersion, "decoder-v2");
