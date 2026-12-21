@@ -1,5 +1,6 @@
 #include "runtime/include/PrismNdfInferenceService.h"
 #include "../../../modules/runtime/src/PrismNdfInferenceComponents.h"
+#include "rendering/include/renderer/PrismNdfMath.h"
 #include "PrismNdfInferenceControls.h"
 
 #include <gtest/gtest.h>
@@ -78,7 +79,7 @@ TEST(PrismNdfInferenceComponentsTests, DirectionalRecenterMovesGridCentroidAndKe
       const double x = 2.0 * column / static_cast<double>(PrismNdfGridSize - 1) - 1.0;
       const size_t index = static_cast<size_t>(row) * PrismNdfGridSize + column;
       if (x * x + y * y <= 1.0) {
-        residual[index] = static_cast<float>(0.3 * x);
+        residual[index] = static_cast<float>(0.8 * x);
         compatibilityGrid[index] = 1.0F + residual[index];
       }
     }
@@ -117,13 +118,20 @@ TEST(PrismNdfInferenceComponentsTests, DirectionalRecenterMovesGridCentroidAndKe
     }
   }
   EXPECT_TRUE(output.baseNonnegative);
+  EXPECT_FALSE(output.equalAngleResiduals);
   EXPECT_EQ(output.zernikeCoefficients, coefficients);
   ASSERT_GT(originalMass, 0.0);
   const double initialOffset = std::abs(originalCenterX / originalMass);
   const double recenteredOffset = std::abs(centerX / mass);
-  EXPECT_LT(initialOffset, 0.1);
+  EXPECT_GT(initialOffset, 0.15);
   EXPECT_LT(recenteredOffset, initialOffset * 0.7);
   EXPECT_NE(output.residuals, residual);
+
+  const auto residualMips = Renderer::BuildPrismNdfResidualMipChain(output.residuals);
+  ASSERT_FALSE(residualMips.empty());
+  const float previewAtRecenteredHorizon = Renderer::EvaluatePrismNdfPreview(
+      output, residualMips, 0.9F, 0.0F, 1.0F / static_cast<float>(PrismNdfGridSize), 1.0F);
+  EXPECT_NEAR(previewAtRecenteredHorizon, 0.0F, 0.03F);
 }
 
 TEST(PrismNdfInferenceServiceTests, PublicApiIsAvailableInEveryBuild) {
