@@ -972,7 +972,7 @@ auto Engine::SceneRenderer::ConfigureAndQueuePacket(
   return true;
 }
 
-void Engine::SceneRenderer::SubmitSubmesh(::Engine::Renderer::RenderView* view,
+void Engine::SceneRenderer::SubmitSubmesh(nvrhi::ICommandList* commandList, ::Engine::Renderer::RenderView* view,
                                           const ::Engine::Ecs::WorldTransform& transform, ::Engine::EntityHandle entity,
                                           const ::Engine::Ecs::MeshRenderer& meshRenderer,
                                           const ::Engine::Renderer::Submesh& submesh, DirectX::FXMMATRIX viewProjection,
@@ -1003,7 +1003,7 @@ void Engine::SceneRenderer::SubmitSubmesh(::Engine::Renderer::RenderView* view,
   DirectX::XMStoreFloat4x4(&perObjectData.Normal, DirectX::XMMatrixTranspose(normal));
   perObjectData.ObjectParams = {meshRenderer.ReceiveShadows ? 1.0F : 0.0F, meshRenderer.Wireframe ? 1.0F : 0.0F, 0.0F,
                                 0.0F};
-  const auto material = MaterialForSubmesh(view, entity, meshRenderer, submesh);
+  const auto material = MaterialForSubmesh(commandList, view, entity, meshRenderer, submesh);
   auto packet = CreateRenderPacket(submesh.mesh.get(), material.get());
   packet.PerObjectData = perObjectData;
   const bool disableFaceCulling = transform.HasAxisFlip || reverseFrontFace;
@@ -1014,7 +1014,8 @@ void Engine::SceneRenderer::SubmitSubmesh(::Engine::Renderer::RenderView* view,
   }
 }
 
-auto Engine::SceneRenderer::MaterialForSubmesh(const ::Engine::Renderer::RenderView* view,
+auto Engine::SceneRenderer::MaterialForSubmesh(nvrhi::ICommandList* commandList,
+                                               const ::Engine::Renderer::RenderView* view,
                                                ::Engine::EntityHandle entity,
                                                const ::Engine::Ecs::MeshRenderer& meshRenderer,
                                                const ::Engine::Renderer::Submesh& submesh)
@@ -1079,7 +1080,8 @@ auto Engine::SceneRenderer::MaterialForSubmesh(const ::Engine::Renderer::RenderV
       !m_MaterialSystem->SetPbrTextureBindings(material, std::move(baseColorTexture), std::move(normalTexture),
                                                submesh.material->GetMetallicRoughnessTexture(),
                                                submesh.material->GetOcclusionTexture(),
-                                               submesh.material->GetEmissiveTexture(), true)) {
+                                               submesh.material->GetEmissiveTexture(), true) ||
+      !m_MaterialSystem->EnsureMaterialUploaded(commandList, *material)) {
     return submesh.material;
   }
   m_MaterialOverrideCache.insert_or_assign(key, MaterialOverrideCacheEntry{.Source = *source, .Material = material});
@@ -1087,7 +1089,7 @@ auto Engine::SceneRenderer::MaterialForSubmesh(const ::Engine::Renderer::RenderV
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
-void Engine::SceneRenderer::CullAndFillView(::Engine::Renderer::RenderView* view) {
+void Engine::SceneRenderer::CullAndFillView(nvrhi::ICommandList* commandList, ::Engine::Renderer::RenderView* view) {
   if ((view == nullptr) || (view->TargetScene == nullptr)) {
     return;
   }
@@ -1117,10 +1119,11 @@ void Engine::SceneRenderer::CullAndFillView(::Engine::Renderer::RenderView* view
   view->TargetScene->World()
       .ForEachChunkReadOnly<::Engine::Ecs::MeshRenderer, ::Engine::Ecs::WorldTransform,
                             ::Engine::Ecs::GlobalVisibility>(
-          [this, view, viewProj, &fbInfo](std::span<const Engine::EntityHandle> entities,
-                                          std::span<const ::Engine::Ecs::MeshRenderer> meshRenderers,
-                                          std::span<const ::Engine::Ecs::WorldTransform> transforms,
-                                          std::span<const ::Engine::Ecs::GlobalVisibility> visibility) -> void {
+          [this, commandList, view, viewProj,
+           &fbInfo](std::span<const Engine::EntityHandle> entities,
+                    std::span<const ::Engine::Ecs::MeshRenderer> meshRenderers,
+                    std::span<const ::Engine::Ecs::WorldTransform> transforms,
+                    std::span<const ::Engine::Ecs::GlobalVisibility> visibility) -> void {
             for (size_t row = 0; row < meshRenderers.size(); ++row) {
               const auto& meshRenderer = meshRenderers[row];
               if (!visibility[row].IsVisible || !meshRenderer.Visible ||
@@ -1135,7 +1138,8 @@ void Engine::SceneRenderer::CullAndFillView(::Engine::Renderer::RenderView* view
                 continue;
               }
               for (const auto& submesh : *submeshes) {
-                SubmitSubmesh(view, transforms[row], entities[row], meshRenderer, submesh, viewProj, fbInfo);
+                SubmitSubmesh(commandList, view, transforms[row], entities[row], meshRenderer, submesh, viewProj,
+                              fbInfo);
               }
             }
           });
@@ -1207,7 +1211,7 @@ void Engine::SceneRenderer::BuildViews(::Engine::Renderer::FrameBlackboard& blac
   for (auto* view : shadowViews) {
     if (view != nullptr) {
       view->Clear();
-      CullAndFillView(view);
+      CullAndFillView(commandList, view);
       SortViewQueues(view);
     }
   }
@@ -1228,7 +1232,7 @@ void Engine::SceneRenderer::BuildViews(::Engine::Renderer::FrameBlackboard& blac
         commandList->writeBuffer(view->CameraBuffer, &cameraData, sizeof(cameraData));
         diagnostics.UploadBytes += sizeof(cameraData);
       }
-      CullAndFillView(view);
+      CullAndFillView(commandList, view);
       SortViewQueues(view);
       BuildDebugGeometry(view);
     }

@@ -42,8 +42,8 @@ auto PrismPhaseLabel(Engine::PrismNdfInferencePhase phase) -> const char* {
     return "Retrieving model features";
   case Engine::PrismNdfInferencePhase::Decoding:
     return "Decoding NDF";
-  case Engine::PrismNdfInferencePhase::Fitting:
-    return "Fitting Zernike coefficients";
+  case Engine::PrismNdfInferencePhase::Reconstructing:
+    return "Reconstructing NDF components";
   case Engine::PrismNdfInferencePhase::Normalizing:
     return "Normalizing projected energy";
   case Engine::PrismNdfInferencePhase::Completed:
@@ -132,6 +132,7 @@ void InspectorPanel::ResetPrismNdfEditor(bool cancelRequest) {
   m_PrismEditorRequested = false;
   m_PrismPreview.reset();
   m_PrismPreviewFromSaved = false;
+  m_PrismSavedPreviewStale = false;
   m_PrismPreviewDirty = false;
   m_PrismStatus.reset();
   m_PrismPrompt.fill('\0');
@@ -193,6 +194,8 @@ void InspectorPanel::OnEvent(Engine::Events::Event& event) {
     if (m_Scene != sceneEvent.GetScene()) {
       ResetPrismNdfEditor(true);
       m_PrismMaterialGuid.clear();
+    } else if (m_PrismPreviewFromSaved) {
+      m_PrismSavedPreviewStale = true;
     }
     m_Scene = sceneEvent.GetScene();
     return false;
@@ -253,73 +256,33 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
       m_PrismPreviewFromSaved = true;
     }
   }
-  if (m_PrismPreview || material.generatedNdf) {
-    ImGui::SeparatorText("PRISM NDF settings");
-    bool residualsEnabled =
-        m_PrismPreview ? m_PrismPreview->residualsEnabled : material.generatedNdf->data.residualsEnabled;
-    if (ImGui::Checkbox("Enable residuals", &residualsEnabled)) {
-      if (m_PrismPreview) {
-        auto updatedPreview = std::make_shared<Engine::PrismNdfData>(*m_PrismPreview);
-        updatedPreview->residualsEnabled = residualsEnabled;
-        m_PrismPreview = std::move(updatedPreview);
-      }
-      if (material.generatedNdf && (!m_PrismPreview || m_PrismPreviewFromSaved)) {
-        material.generatedNdf->data.residualsEnabled = residualsEnabled;
-        materialChanged = true;
-      }
+  if (m_PrismSavedPreviewStale) {
+    m_PrismSavedPreviewStale = false;
+    if (m_PrismPreviewFromSaved && material.generatedNdf) {
+      const auto& saved = *material.generatedNdf;
+      m_PrismPreview = std::make_shared<const Engine::PrismNdfData>(saved.data);
+      m_PrismPreviewPrompt = saved.prompt;
+      m_PrismPreviewDirectional = saved.directional;
       m_PrismPreviewDirty = true;
     }
-    auto residualFilter = Engine::PrismNdfResidualFilter::Bilinear;
-    if (m_PrismPreview) {
-      residualFilter = m_PrismPreview->residualFilter;
-    } else if (material.generatedNdf) {
-      residualFilter = material.generatedNdf->data.residualFilter;
-    }
-    int filter = residualFilter == Engine::PrismNdfResidualFilter::QuinticUv ? 1 : 0;
-    const char* filterNames[] = {"Bilinear", "Quintic UV"};
-    if (ImGui::Combo("Residual filter", &filter, filterNames, 2)) {
-      const auto mode =
-          filter == 1 ? Engine::PrismNdfResidualFilter::QuinticUv : Engine::PrismNdfResidualFilter::Bilinear;
-      if (m_PrismPreview) {
-        auto updatedPreview = std::make_shared<Engine::PrismNdfData>(*m_PrismPreview);
-        updatedPreview->residualFilter = mode;
-        m_PrismPreview = std::move(updatedPreview);
-      }
-      if (material.generatedNdf && (!m_PrismPreview || m_PrismPreviewFromSaved)) {
-        material.generatedNdf->data.residualFilter = mode;
-        materialChanged = true;
-      }
-      m_PrismPreviewDirty = true;
-    }
-    const auto drawNdfOption = [&](const char* label, bool Engine::PrismNdfData::* member) {
-      bool enabled = m_PrismPreview ? m_PrismPreview.get()->*member : material.generatedNdf->data.*member;
-      if (ImGui::Checkbox(label, &enabled)) {
-        if (m_PrismPreview) {
-          auto updated = std::make_shared<Engine::PrismNdfData>(*m_PrismPreview);
-          updated.get()->*member = enabled;
-          m_PrismPreview = std::move(updated);
-        }
-        if (material.generatedNdf && m_PrismPreviewFromSaved) {
-          material.generatedNdf->data.*member = enabled;
-          materialChanged = true;
-        }
-        m_PrismPreviewDirty = true;
-      }
-    };
-    drawNdfOption("Horizon fade", &Engine::PrismNdfData::horizonFade);
-    drawNdfOption("Mipmapped sampling", &Engine::PrismNdfData::mipmappedResiduals);
-    drawNdfOption("Equal-angle mapping", &Engine::PrismNdfData::equalAngleResiduals);
-    ImGui::TextWrapped("Disabling residuals preserves the samples and uses the Zernike coefficient basis alone.");
   }
-  ImGui::SeparatorText("PRISM NDF generation");
-  ImGui::InputTextMultiline("Text prompt", m_PrismPrompt.data(), m_PrismPrompt.size(), ImVec2(-1.0F, 72.0F));
-  ImGui::Checkbox("Directional distribution", &m_PrismDirectional);
-  ImGui::TextWrapped("Prompt and directional settings remain a preview until you apply the generated NDF.");
+  ImGui::PushID("PrismNdfEditor");
+  if (!ImGui::CollapsingHeader("PRISM", ImGuiTreeNodeFlags_DefaultOpen)) {
+    ImGui::PopID();
+    return false;
+  }
+  ImGui::SeparatorText("Generation");
+  ImGui::TextUnformatted("Text prompt");
+  ImGui::InputTextMultiline("##TextPrompt", m_PrismPrompt.data(), m_PrismPrompt.size(), ImVec2(-1.0F, 72.0F));
+  ImGui::Checkbox("Directional conditioning and centering", &m_PrismDirectional);
+  if (ImGui::IsItemHovered()) {
+    ImGui::SetTooltip(
+        "An unconditioned prediction can still vary by azimuth. Use rotational isotropy to remove that variation.");
+  }
 
   const bool available = m_PrismGeneration.isAvailable && m_PrismGeneration.isAvailable();
   if (!available) {
-    ImGui::TextDisabled(
-        "PRISM inference is unavailable in this build. Install the packaged model runtime to generate NDFs.");
+    ImGui::TextDisabled("Generation requires a PRISM-enabled Editor. Saved PRISM materials can still render.");
   }
   if (m_PrismRequestId) {
     const bool cancelling = !m_PrismRequestEligible;
@@ -342,7 +305,7 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
     const bool hasPrompt =
         std::any_of(promptText.begin(), promptText.end(), [](unsigned char value) { return !std::isspace(value); });
     ImGui::BeginDisabled(!available || !m_PrismGeneration.start || !hasPrompt);
-    if (ImGui::Button("Generate preview")) {
+    if (ImGui::Button("Generate NDF")) {
       const std::string prompt(m_PrismPrompt.data());
       auto started = m_PrismGeneration.start(prompt, m_PrismDirectional);
       if (!started) {
@@ -392,96 +355,28 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
     }
   }
 
-  if (!m_PrismPreview) {
-    return materialChanged;
-  }
-  if (m_PrismPreviewDirty) {
-    const auto residualMipChain = Engine::Renderer::BuildPrismNdfResidualMipChain(m_PrismPreview->residuals);
-    m_PrismPreviewMaximum = 0.0F;
-    for (uint32_t y = 0; y < Engine::PrismNdfGridSize; ++y) {
-      for (uint32_t x = 0; x < Engine::PrismNdfGridSize; ++x) {
-        const float px = 2.0F * static_cast<float>(x) / static_cast<float>(Engine::PrismNdfGridSize - 1) - 1.0F;
-        const float py = 2.0F * static_cast<float>(y) / static_cast<float>(Engine::PrismNdfGridSize - 1) - 1.0F;
-        const size_t index = static_cast<size_t>(y) * Engine::PrismNdfGridSize + x;
-        m_PrismPreviewHeatmap[index] = Engine::Renderer::EvaluatePrismNdfPreview(
-            *m_PrismPreview, residualMipChain, px, py, 2.0F / static_cast<float>(Engine::PrismNdfGridSize - 1), 1.0F);
-        m_PrismPreviewMaximum = (std::max)(m_PrismPreviewMaximum, m_PrismPreviewHeatmap[index]);
-      }
-    }
-    m_PrismPreviewSphereMaximum = 0.0F;
-    constexpr std::array<float, 3> light = {0.4242641F, 0.5656854F, 0.7071068F};
-    constexpr uint32_t sphereSteps = 64;
-    for (uint32_t row = 0; row < sphereSteps; ++row) {
-      for (uint32_t column = 0; column < sphereSteps; ++column) {
-        const float nx = 2.0F * (static_cast<float>(column) + 0.5F) / static_cast<float>(sphereSteps) - 1.0F;
-        const float ny = 1.0F - 2.0F * (static_cast<float>(row) + 0.5F) / static_cast<float>(sphereSteps);
-        const float radiusSquared = nx * nx + ny * ny;
-        if (radiusSquared > 1.0F) {
-          continue;
-        }
-        const float nz = std::sqrt(1.0F - radiusSquared);
-        const float nDotL = (std::max)(0.0F, nx * light[0] + ny * light[1] + nz * light[2]);
-        const float ndf = Engine::Renderer::EvaluatePrismNdfPreview(*m_PrismPreview, residualMipChain, nx, ny,
-                                                                    2.0F / static_cast<float>(sphereSteps), nz);
-        const float shaded = (0.06F + 0.94F * nDotL) * (0.12F + 0.88F * ndf / (m_PrismPreviewMaximum + 1.0e-6F));
-        const size_t index = static_cast<size_t>(row) * sphereSteps + column;
-        m_PrismPreviewSphere[index] = shaded;
-        m_PrismPreviewSphereMaximum = (std::max)(m_PrismPreviewSphereMaximum, shaded);
-      }
-    }
-    m_PrismPreviewDirty = false;
-  }
-  ImGui::TextUnformatted("NDF heatmap");
-  const float cell = 3.0F;
-  const ImVec2 heatmapOrigin = ImGui::GetCursorScreenPos();
-  const ImVec2 heatmapSize(cell * Engine::PrismNdfGridSize, cell * Engine::PrismNdfGridSize);
-  ImGui::InvisibleButton("##PRISM NDF heatmap", heatmapSize);
-  ImDrawList* draw = ImGui::GetWindowDrawList();
-  for (uint32_t y = 0; y < Engine::PrismNdfGridSize; ++y) {
-    for (uint32_t x = 0; x < Engine::PrismNdfGridSize; ++x) {
-      const size_t index = static_cast<size_t>(y) * Engine::PrismNdfGridSize + x;
-      const ImVec2 min(heatmapOrigin.x + cell * static_cast<float>(x), heatmapOrigin.y + cell * static_cast<float>(y));
-      draw->AddRectFilled(min, ImVec2(min.x + cell, min.y + cell),
-                          HeatColor(m_PrismPreviewHeatmap[index], m_PrismPreviewMaximum));
-    }
+  if (m_PrismPreview || material.generatedNdf) {
+    materialChanged |= DrawPrismNdfSettings(material);
   }
 
-  ImGui::TextUnformatted("Lit sphere preview");
-  const float sphereSize = 192.0F;
-  const ImVec2 sphereOrigin = ImGui::GetCursorScreenPos();
-  ImGui::InvisibleButton("##PRISM NDF lit sphere", ImVec2(sphereSize, sphereSize));
-  constexpr uint32_t sphereSteps = 64;
-  const float sphereCell = sphereSize / static_cast<float>(sphereSteps);
-  for (uint32_t row = 0; row < sphereSteps; ++row) {
-    for (uint32_t column = 0; column < sphereSteps; ++column) {
-      const size_t index = static_cast<size_t>(row) * sphereSteps + column;
-      if (m_PrismPreviewSphere[index] <= 0.0F) {
-        continue;
-      }
-      const ImVec2 min(sphereOrigin.x + sphereCell * static_cast<float>(column),
-                       sphereOrigin.y + sphereCell * static_cast<float>(row));
-      draw->AddRectFilled(min, ImVec2(min.x + sphereCell + 0.5F, min.y + sphereCell + 0.5F),
-                          HeatColor(m_PrismPreviewSphere[index], m_PrismPreviewSphereMaximum));
-    }
-  }
-  ImGui::TextWrapped("Prompt: %s%s", m_PrismPreviewPrompt.c_str(),
-                     m_PrismPreviewDirectional ? " (directional)" : " (isotropic)");
-  if ((!m_PrismPreviewFromSaved || material.brdfModel != "prismNdf") && !materialGuid.empty()) {
+  if (m_PrismPreview && (!m_PrismPreviewFromSaved || material.brdfModel != "prismNdf")) {
+    ImGui::TextWrapped("Staged prediction. Apply it to update the material and scene preview.");
     if (ImGui::Button("Apply to material")) {
       Engine::SceneGeneratedNdfDocument generated;
       generated.data = *m_PrismPreview;
       generated.directional = m_PrismPreviewDirectional;
       generated.prompt = m_PrismPreviewPrompt;
-      generated.modelVersion = "PRISM release model";
-      generated.exporterVersion = "PRISM grid / degree-8 Zernike fit";
-      EmitEvent(std::make_unique<PrismNdfApplyRequestedEvent>(entity, materialGuid, std::move(generated)));
-      if (m_AssetFeedbackSucceeded) {
+      if (m_PrismStatus && m_PrismStatus->phase == Engine::PrismNdfInferencePhase::Completed) {
+        generated.modelVersion = m_PrismStatus->modelProvenance;
+      }
+      generated.exporterVersion = "PRISM direct Zernike coefficients and signed residual";
+      EmitEvent(std::make_unique<PrismNdfApplyRequestedEvent>(entity, materialGuid, std::move(generated), [this] {
         m_PrismEditorRequested = false;
         m_PrismPreviewFromSaved = true;
-      }
+      }));
     }
     ImGui::SameLine();
-    if (ImGui::Button("Discard preview")) {
+    if (ImGui::Button("Discard prediction")) {
       if (m_PrismRequestId && m_PrismGeneration.cancel) {
         (void)m_PrismGeneration.cancel(*m_PrismRequestId);
         m_PrismRequestEligible = false;
@@ -501,7 +396,195 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
       }
     }
   }
+  if (m_PrismPreview && ImGui::TreeNode("NDF diagnostics")) {
+    DrawPrismNdfDiagnostics();
+    ImGui::TreePop();
+  }
+  ImGui::PopID();
   return materialChanged;
+}
+
+auto InspectorPanel::DrawPrismNdfSettings(Engine::SceneMaterialDocument& material) -> bool {
+  bool materialChanged = false;
+  const auto setNdfOption = [&](auto member, auto value) {
+    if (m_PrismPreview) {
+      auto updated = std::make_shared<Engine::PrismNdfData>(*m_PrismPreview);
+      updated.get()->*member = value;
+      m_PrismPreview = std::move(updated);
+    }
+    if (material.generatedNdf && (!m_PrismPreview || m_PrismPreviewFromSaved)) {
+      material.generatedNdf->data.*member = value;
+      materialChanged = true;
+    }
+    m_PrismPreviewDirty = true;
+  };
+  const auto getNdfOption = [&](auto member) {
+    return m_PrismPreview ? m_PrismPreview.get()->*member : material.generatedNdf->data.*member;
+  };
+  const auto drawNdfOption = [&](const char* label, bool Engine::PrismNdfData::* member) {
+    bool enabled = getNdfOption(member);
+    if (ImGui::Checkbox(label, &enabled)) {
+      setNdfOption(member, enabled);
+    }
+  };
+  ImGui::SeparatorText("Distribution");
+  drawNdfOption("Enable residuals", &Engine::PrismNdfData::residualsEnabled);
+  drawNdfOption("Enforce rotational isotropy", &Engine::PrismNdfData::forceIsotropic);
+  float singleLobe = getNdfOption(&Engine::PrismNdfData::singleLobeStrength);
+  if (ImGui::SliderFloat("Single-lobe suppression", &singleLobe, 0.0F, 1.0F, "%.2f", ImGuiSliderFlags_AlwaysClamp)) {
+    setNdfOption(&Engine::PrismNdfData::singleLobeStrength, singleLobe);
+  }
+  ImGui::SetItemTooltip("At 1.00, keep the central reflection and suppress secondary lobes. "
+                        "Positive values replace local and whole-grid smoothing.");
+  if (getNdfOption(&Engine::PrismNdfData::forceIsotropic)) {
+    int method = getNdfOption(&Engine::PrismNdfData::preserveSingleLobeProfile) ? 1 : 0;
+    const char* methods[] = {"Gaussian fit", "Preserve highlight profile"};
+    if (ImGui::Combo("Single-lobe method", &method, methods, 2)) {
+      setNdfOption(&Engine::PrismNdfData::preserveSingleLobeProfile, method == 1);
+    }
+    ImGui::SetItemTooltip("Preserve highlight profile lowers outward rebounds in the isotropic NDF.");
+  }
+  ImGui::BeginDisabled(singleLobe > 0.0F);
+  float ringFilter = getNdfOption(&Engine::PrismNdfData::ringFilterStrength);
+  if (ImGui::SliderFloat("Local ring filter", &ringFilter, 0.0F, 1.0F, "%.2f", ImGuiSliderFlags_AlwaysClamp)) {
+    setNdfOption(&Engine::PrismNdfData::ringFilterStrength, ringFilter);
+  }
+  ImGui::BeginDisabled(ringFilter > 0.0F);
+  drawNdfOption("Smooth reconstructed NDF", &Engine::PrismNdfData::filterDecodedNdf);
+  ImGui::EndDisabled();
+  ImGui::EndDisabled();
+  ImGui::SeparatorText("Render quality");
+  drawNdfOption("Direct-light NDF antialiasing", &Engine::PrismNdfData::filterPixelFootprint);
+  const auto sampleCount = getNdfOption(&Engine::PrismNdfData::iblSampleCount);
+  int iblQuality = sampleCount == Engine::PrismIblSampleCounts[1]   ? 1
+                   : sampleCount == Engine::PrismIblSampleCounts[2] ? 2
+                                                                    : 0;
+  const char* iblQualityNames[] = {"128 (default)", "512 (high)", "2048 (maximum)"};
+  if (ImGui::Combo("Environment samples", &iblQuality, iblQualityNames, 3)) {
+    setNdfOption(&Engine::PrismNdfData::iblSampleCount, Engine::PrismIblSampleCounts[static_cast<size_t>(iblQuality)]);
+  }
+  if (ImGui::TreeNode("Advanced residual sampling")) {
+    const bool residualsEnabled = getNdfOption(&Engine::PrismNdfData::residualsEnabled);
+    const bool usesCookedNdf = m_PrismPreview
+                                   ? m_PrismPreview->UsesCookedDistribution()
+                                   : material.generatedNdf && material.generatedNdf->data.UsesCookedDistribution();
+    if (usesCookedNdf) {
+      ImGui::TextDisabled("The cooked distribution uses its own sampling.");
+    }
+    ImGui::BeginDisabled(usesCookedNdf || !residualsEnabled);
+    const auto residualFilter = getNdfOption(&Engine::PrismNdfData::residualFilter);
+    int filter = residualFilter == Engine::PrismNdfResidualFilter::QuinticUv ? 1 : 0;
+    const char* filterNames[] = {"Bilinear", "Quintic UV"};
+    if (ImGui::Combo("Residual filter", &filter, filterNames, 2)) {
+      const auto mode =
+          filter == 1 ? Engine::PrismNdfResidualFilter::QuinticUv : Engine::PrismNdfResidualFilter::Bilinear;
+      setNdfOption(&Engine::PrismNdfData::residualFilter, mode);
+    }
+    drawNdfOption("Horizon fade", &Engine::PrismNdfData::horizonFade);
+    drawNdfOption("Mipmapped sampling", &Engine::PrismNdfData::mipmappedResiduals);
+    if (!getNdfOption(&Engine::PrismNdfData::baseNonnegative)) {
+      drawNdfOption("Equal-angle mapping", &Engine::PrismNdfData::equalAngleResiduals);
+    }
+    ImGui::EndDisabled();
+    ImGui::TreePop();
+  }
+  return materialChanged;
+}
+
+void InspectorPanel::DrawPrismNdfDiagnostics() {
+  if (m_PrismPreviewDirty) {
+    auto previewData = *m_PrismPreview;
+    if (previewData.baseNonnegative && !previewData.residualsEnabled && !previewData.UsesCookedDistribution()) {
+      previewData.normalization = Engine::Renderer::ComputePrismBasisNormalization(previewData);
+    }
+    const auto residualMipChain =
+        Engine::Renderer::BuildPrismNdfResidualMipChain(previewData.residuals, previewData.baseNonnegative);
+    const auto filteredGrid = m_PrismPreview->UsesCookedDistribution()
+                                  ? Engine::Renderer::BuildCookedPrismNdf(*m_PrismPreview)
+                                  : std::vector<float>{};
+    m_PrismPreviewMaximum = 0.0F;
+    for (uint32_t y = 0; y < Engine::PrismNdfGridSize; ++y) {
+      for (uint32_t x = 0; x < Engine::PrismNdfGridSize; ++x) {
+        const float px = 2.0F * static_cast<float>(x) / static_cast<float>(Engine::PrismNdfGridSize - 1) - 1.0F;
+        const float py = 2.0F * static_cast<float>(y) / static_cast<float>(Engine::PrismNdfGridSize - 1) - 1.0F;
+        const size_t index = static_cast<size_t>(y) * Engine::PrismNdfGridSize + x;
+        m_PrismPreviewHeatmap[index] =
+            m_PrismPreview->UsesCookedDistribution()
+                ? Engine::Renderer::SamplePrismNdfGrid(filteredGrid, px, py, previewData.forceIsotropic)
+                : Engine::Renderer::EvaluatePrismNdfPreview(previewData, residualMipChain, px, py,
+                                                            2.0F / static_cast<float>(Engine::PrismNdfGridSize - 1),
+                                                            1.0F);
+        m_PrismPreviewMaximum = (std::max)(m_PrismPreviewMaximum, m_PrismPreviewHeatmap[index]);
+      }
+    }
+    m_PrismPreviewSphereMaximum = 0.0F;
+    constexpr std::array<float, 3> light = {0.4242641F, 0.5656854F, 0.7071068F};
+    constexpr uint32_t sphereSteps = 64;
+    for (uint32_t row = 0; row < sphereSteps; ++row) {
+      for (uint32_t column = 0; column < sphereSteps; ++column) {
+        const float nx = 2.0F * (static_cast<float>(column) + 0.5F) / static_cast<float>(sphereSteps) - 1.0F;
+        const float ny = 1.0F - 2.0F * (static_cast<float>(row) + 0.5F) / static_cast<float>(sphereSteps);
+        const float radiusSquared = nx * nx + ny * ny;
+        if (radiusSquared > 1.0F) {
+          continue;
+        }
+        const float nz = std::sqrt(1.0F - radiusSquared);
+        const float nDotL = (std::max)(0.0F, nx * light[0] + ny * light[1] + nz * light[2]);
+        const float ndf = m_PrismPreview->UsesCookedDistribution()
+                              ? Engine::Renderer::SamplePrismNdfGrid(filteredGrid, nx, ny, previewData.forceIsotropic)
+                              : Engine::Renderer::EvaluatePrismNdfPreview(previewData, residualMipChain, nx, ny,
+                                                                          2.0F / static_cast<float>(sphereSteps), nz);
+        const float shaded = (0.06F + 0.94F * nDotL) * (0.12F + 0.88F * ndf / (m_PrismPreviewMaximum + 1.0e-6F));
+        const size_t index = static_cast<size_t>(row) * sphereSteps + column;
+        m_PrismPreviewSphere[index] = shaded;
+        m_PrismPreviewSphereMaximum = (std::max)(m_PrismPreviewSphereMaximum, shaded);
+      }
+    }
+    m_PrismPreviewDirty = false;
+  }
+  ImGui::TextWrapped("Distribution only. Use Camera Preview to see scene lighting.");
+  ImGui::Checkbox("Fixed heatmap scale", &m_PrismUseFixedHeatmapScale);
+  if (m_PrismUseFixedHeatmapScale) {
+    ImGui::DragFloat("Heatmap maximum", &m_PrismFixedHeatmapMaximum, 0.05F, 0.001F, 1.0e6F, "%.3f",
+                     ImGuiSliderFlags_AlwaysClamp);
+  }
+  const float heatmapMaximum = m_PrismUseFixedHeatmapScale ? m_PrismFixedHeatmapMaximum : m_PrismPreviewMaximum;
+  ImGui::TextUnformatted("NDF heatmap");
+  const float heatmapWidth = std::clamp(ImGui::GetContentRegionAvail().x, 1.0F, 384.0F);
+  const float cell = heatmapWidth / static_cast<float>(Engine::PrismNdfGridSize);
+  const ImVec2 heatmapOrigin = ImGui::GetCursorScreenPos();
+  const ImVec2 heatmapSize(cell * Engine::PrismNdfGridSize, cell * Engine::PrismNdfGridSize);
+  ImGui::InvisibleButton("##PRISM NDF heatmap", heatmapSize);
+  ImDrawList* draw = ImGui::GetWindowDrawList();
+  for (uint32_t y = 0; y < Engine::PrismNdfGridSize; ++y) {
+    for (uint32_t x = 0; x < Engine::PrismNdfGridSize; ++x) {
+      const size_t index = static_cast<size_t>(y) * Engine::PrismNdfGridSize + x;
+      const ImVec2 min(heatmapOrigin.x + cell * static_cast<float>(x), heatmapOrigin.y + cell * static_cast<float>(y));
+      draw->AddRectFilled(min, ImVec2(min.x + cell, min.y + cell),
+                          HeatColor(m_PrismPreviewHeatmap[index], heatmapMaximum));
+    }
+  }
+
+  ImGui::TextUnformatted("NDF on a sphere");
+  const float sphereSize = std::clamp(ImGui::GetContentRegionAvail().x, 1.0F, 192.0F);
+  const ImVec2 sphereOrigin = ImGui::GetCursorScreenPos();
+  ImGui::InvisibleButton("##PRISM NDF lit sphere", ImVec2(sphereSize, sphereSize));
+  constexpr uint32_t sphereSteps = 64;
+  const float sphereCell = sphereSize / static_cast<float>(sphereSteps);
+  for (uint32_t row = 0; row < sphereSteps; ++row) {
+    for (uint32_t column = 0; column < sphereSteps; ++column) {
+      const size_t index = static_cast<size_t>(row) * sphereSteps + column;
+      if (m_PrismPreviewSphere[index] <= 0.0F) {
+        continue;
+      }
+      const ImVec2 min(sphereOrigin.x + sphereCell * static_cast<float>(column),
+                       sphereOrigin.y + sphereCell * static_cast<float>(row));
+      draw->AddRectFilled(min, ImVec2(min.x + sphereCell + 0.5F, min.y + sphereCell + 0.5F),
+                          HeatColor(m_PrismPreviewSphere[index], m_PrismPreviewSphereMaximum));
+    }
+  }
+  ImGui::TextWrapped("Prompt: %s%s", m_PrismPreviewPrompt.c_str(),
+                     m_PrismPreviewDirectional ? " (directional conditioning)" : " (unconditioned directionality)");
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -967,6 +1050,7 @@ void InspectorPanel::DrawEntityInspector() {
           m_PrismMaterialGuid = mesh.MaterialGuid;
         } else {
           if (brdfIndex != 8) {
+            material.generatedNdf.reset();
             ResetPrismNdfEditor(true);
             m_PrismEditorEntity = entity;
             m_PrismMaterialGuid = mesh.MaterialGuid;

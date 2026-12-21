@@ -9,7 +9,7 @@
 
 namespace Engine::Renderer {
 namespace {
-auto CreateNdfResidualTexture(nvrhi::IDevice* device) -> nvrhi::TextureHandle {
+auto CreateNdfTexture(nvrhi::IDevice* device, bool residual) -> nvrhi::TextureHandle {
   if (device == nullptr) {
     return nullptr;
   }
@@ -18,15 +18,20 @@ auto CreateNdfResidualTexture(nvrhi::IDevice* device) -> nvrhi::TextureHandle {
       .setWidth(PrismNdfGridSize)
       .setHeight(PrismNdfGridSize)
       .setArraySize(1)
-      .setMipLevels(8)
+      .setMipLevels(residual ? 8 : 1)
       .setFormat(nvrhi::Format::R32_FLOAT)
-      .setDebugName("Material_PrismNdfResidual")
+      .setDebugName(residual ? "Material_PrismNdfResidual" : "Material_PrismNdfDistribution")
       .enableAutomaticStateTracking(nvrhi::ResourceStates::ShaderResource);
   return device->createTexture(desc);
 }
 
-auto BuildNdfDistribution(const PrismNdfData& payload) -> std::array<float, PrismNdfSampleCount> {
+auto BuildNdfDistribution(const PrismNdfData& payload, float normalization) -> std::array<float, PrismNdfSampleCount> {
   std::array<float, PrismNdfSampleCount> distribution{};
+  if (payload.UsesCookedDistribution()) {
+    const auto filtered = BuildCookedPrismNdf(payload);
+    std::ranges::copy(filtered, distribution.begin());
+    return distribution;
+  }
   if (payload.residuals.size() != PrismNdfSampleCount) {
     return distribution;
   }
@@ -42,16 +47,19 @@ auto BuildNdfDistribution(const PrismNdfData& payload) -> std::array<float, Pris
       for (uint32_t coefficient = 0; coefficient < PrismNdfCoefficientCount; ++coefficient) {
         base += payload.zernikeCoefficients[coefficient] * EvaluatePrismZernikeBasis(coefficient, x, y);
       }
-      distribution[index] = static_cast<float>(base * payload.normalization);
+      if (payload.baseNonnegative) {
+        base = (std::max)(0.0, base);
+      }
+      distribution[index] = static_cast<float>(base * normalization);
     }
   }
   return distribution;
 }
 
 void UploadNdfResidual(nvrhi::ICommandList* commandList, const nvrhi::TextureHandle& texture,
-                       std::span<const float> residuals) {
+                       std::span<const float> residuals, bool useDiskCoverage = false) {
   if (commandList != nullptr && texture != nullptr && residuals.size() == PrismNdfSampleCount) {
-    const auto levels = BuildPrismNdfResidualMipChain(residuals);
+    const auto levels = BuildPrismNdfResidualMipChain(residuals, useDiskCoverage);
     uint32_t size = PrismNdfGridSize;
     for (uint32_t mip = 0; mip < levels.size(); ++mip) {
       commandList->writeTexture(texture, 0, mip, levels[mip].data(), size * sizeof(float), 0);
@@ -124,8 +132,8 @@ MaterialSystem::MaterialSystem(nvrhi::IDevice* device, nvrhi::ShaderHandle stand
                                                             nvrhi::BindingLayoutItem::Sampler(5),
                                                         });
   m_StandardLayout = m_Device->createBindingLayout(layoutDesc);
-  m_FallbackNdfResidual = CreateNdfResidualTexture(m_Device);
-  m_FallbackNdfDistribution = CreateNdfResidualTexture(m_Device);
+  m_FallbackNdfResidual = CreateNdfTexture(m_Device, true);
+  m_FallbackNdfDistribution = CreateNdfTexture(m_Device, false);
   nvrhi::SamplerDesc residualSamplerDesc;
   residualSamplerDesc.setAddressU(nvrhi::SamplerAddressMode::Clamp)
       .setAddressV(nvrhi::SamplerAddressMode::Clamp)
@@ -141,7 +149,8 @@ MaterialSystem::MaterialSystem(nvrhi::IDevice* device, nvrhi::ShaderHandle stand
       const std::array<float, PrismNdfSampleCount> zeroResidual{};
       commandList->open();
       UploadNdfResidual(commandList, m_FallbackNdfResidual, zeroResidual);
-      UploadNdfResidual(commandList, m_FallbackNdfDistribution, zeroResidual);
+      commandList->writeTexture(m_FallbackNdfDistribution, 0, 0, zeroResidual.data(),
+                                PrismNdfGridSize * sizeof(float), 0);
       commandList->close();
       m_Device->executeCommandList(commandList);
       m_Device->waitForIdle();
@@ -178,8 +187,8 @@ auto MaterialSystem::RegisterMaterial(std::shared_ptr<Material> material) -> boo
   material->m_OcclusionTexture = m_FallbackColor;
   material->m_EmissiveTexture = m_FallbackColor;
   if (material->GetProperties().GeneratedNdf) {
-    MaterialBackendAccess::SetNdfResidualTexture(*material, CreateNdfResidualTexture(m_Device));
-    MaterialBackendAccess::SetNdfDistributionTexture(*material, CreateNdfResidualTexture(m_Device));
+    MaterialBackendAccess::SetNdfResidualTexture(*material, CreateNdfTexture(m_Device, true));
+    MaterialBackendAccess::SetNdfDistributionTexture(*material, CreateNdfTexture(m_Device, false));
   }
   material->m_DefaultBaseColorTexture = m_FallbackColor;
   material->m_DefaultNormalTexture = m_FallbackNormal;
@@ -217,64 +226,71 @@ void MaterialSystem::UpdateDirtyMaterials(nvrhi::ICommandList* commandList) {
   if (commandList == nullptr) {
     return;
   }
-
   for (auto it = m_ActiveMaterials.begin(); it != m_ActiveMaterials.end();) {
     if (const auto material = it->lock()) {
-      const auto constantBuffer = MaterialBackendAccess::GetConstantBuffer(*material);
-      if (material->IsDirty() && (constantBuffer != nullptr)) {
-        const auto properties = material->GetProperties();
-        bool residualReady = true;
-        if (properties.GeneratedNdf != MaterialBackendAccess::GetUploadedNdf(*material)) {
-          if (properties.GeneratedNdf) {
-            auto residualTexture = MaterialBackendAccess::GetNdfResidualTexture(*material);
-            if (residualTexture == nullptr) {
-              residualTexture = CreateNdfResidualTexture(m_Device);
-              MaterialBackendAccess::SetNdfResidualTexture(*material, residualTexture);
-            }
-            auto distributionTexture = MaterialBackendAccess::GetNdfDistributionTexture(*material);
-            if (distributionTexture == nullptr) {
-              distributionTexture = CreateNdfResidualTexture(m_Device);
-              MaterialBackendAccess::SetNdfDistributionTexture(*material, distributionTexture);
-            }
-            if (residualTexture == nullptr || distributionTexture == nullptr) {
-              residualReady = false;
-            } else {
-              UploadNdfResidual(commandList, residualTexture, properties.GeneratedNdf->residuals);
-              UploadNdfResidual(commandList, distributionTexture, BuildNdfDistribution(*properties.GeneratedNdf));
-              MaterialBackendAccess::SetUploadedNdf(*material, properties.GeneratedNdf);
-            }
-          } else {
-            MaterialBackendAccess::SetNdfResidualTexture(*material, nullptr);
-            MaterialBackendAccess::SetNdfDistributionTexture(*material, nullptr);
-            MaterialBackendAccess::SetUploadedNdf(*material, {});
-          }
-        }
-        if (!residualReady) {
-          ++it;
-          continue;
-        }
-        commandList->writeBuffer(constantBuffer, &material->m_Constants, sizeof(MaterialGpu));
-        auto bindingSet = MakeMaterialBindingSet(m_Device, m_StandardLayout, constantBuffer, properties,
-                                                 {material->m_BaseColorTexture, material->m_NormalTexture,
-                                                  material->m_MetallicRoughnessTexture, material->m_OcclusionTexture,
-                                                  material->m_EmissiveTexture},
-                                                 MaterialBackendAccess::GetNdfResidualTexture(*material) != nullptr
-                                                     ? MaterialBackendAccess::GetNdfResidualTexture(*material)
-                                                     : m_FallbackNdfResidual,
-                                                 MaterialBackendAccess::GetNdfDistributionTexture(*material) != nullptr
-                                                     ? MaterialBackendAccess::GetNdfDistributionTexture(*material)
-                                                     : m_FallbackNdfDistribution,
-                                                 m_NdfResidualSampler, m_MaxTextureAnisotropy);
-        if (bindingSet != nullptr) {
-          MaterialBackendAccess::SetBindingSet(*material, std::move(bindingSet));
-          material->ClearDirtyFlag();
-        }
+      if (material->IsDirty()) {
+        (void)EnsureMaterialUploaded(commandList, *material);
       }
       ++it;
     } else {
       it = m_ActiveMaterials.erase(it);
     }
   }
+}
+
+bool MaterialSystem::EnsureMaterialUploaded(nvrhi::ICommandList* commandList, Material& material) {
+  const auto constantBuffer = MaterialBackendAccess::GetConstantBuffer(material);
+  if (commandList == nullptr || constantBuffer == nullptr) {
+    return false;
+  }
+  if (!material.IsDirty()) {
+    return true;
+  }
+  const auto properties = material.GetProperties();
+  const bool updateNdf = properties.GeneratedNdf != MaterialBackendAccess::GetUploadedNdf(material);
+  auto residualTexture = MaterialBackendAccess::GetNdfResidualTexture(material);
+  auto distributionTexture = MaterialBackendAccess::GetNdfDistributionTexture(material);
+  if (updateNdf) {
+    if (properties.GeneratedNdf) {
+      if (residualTexture == nullptr) {
+        residualTexture = CreateNdfTexture(m_Device, true);
+      }
+      if (distributionTexture == nullptr) {
+        distributionTexture = CreateNdfTexture(m_Device, false);
+      }
+      if (residualTexture == nullptr || distributionTexture == nullptr) {
+        return false;
+      }
+    } else {
+      residualTexture = nullptr;
+      distributionTexture = nullptr;
+    }
+  }
+  auto bindingSet = MakeMaterialBindingSet(
+      m_Device, m_StandardLayout, constantBuffer, properties,
+      {material.m_BaseColorTexture, material.m_NormalTexture, material.m_MetallicRoughnessTexture,
+       material.m_OcclusionTexture, material.m_EmissiveTexture},
+      residualTexture != nullptr ? residualTexture : m_FallbackNdfResidual,
+      distributionTexture != nullptr ? distributionTexture : m_FallbackNdfDistribution, m_NdfResidualSampler,
+      m_MaxTextureAnisotropy);
+  if (bindingSet == nullptr) {
+    return false;
+  }
+  if (updateNdf && properties.GeneratedNdf) {
+    UploadNdfResidual(commandList, residualTexture, properties.GeneratedNdf->residuals,
+                      properties.GeneratedNdf->baseNonnegative);
+    const auto distribution = BuildNdfDistribution(*properties.GeneratedNdf, material.m_Constants.NdfParams.x);
+    commandList->writeTexture(distributionTexture, 0, 0, distribution.data(), PrismNdfGridSize * sizeof(float), 0);
+  }
+  commandList->writeBuffer(constantBuffer, &material.m_Constants, sizeof(MaterialGpu));
+  if (updateNdf) {
+    MaterialBackendAccess::SetNdfResidualTexture(material, std::move(residualTexture));
+    MaterialBackendAccess::SetNdfDistributionTexture(material, std::move(distributionTexture));
+    MaterialBackendAccess::SetUploadedNdf(material, properties.GeneratedNdf);
+  }
+  MaterialBackendAccess::SetBindingSet(material, std::move(bindingSet));
+  material.ClearDirtyFlag();
+  return true;
 }
 
 void MaterialSystem::SetMaxTextureAnisotropy(uint32_t maxAnisotropy) noexcept {
@@ -294,7 +310,8 @@ auto MaterialSystem::GetFallbackColorTexture() const -> nvrhi::TextureHandle {
 }
 
 auto MaterialSystem::CreateMaterial(const MaterialProperties& properties) -> std::shared_ptr<Material> {
-  if (properties.GeneratedNdf && properties.GeneratedNdf->residuals.size() != PrismNdfSampleCount) {
+  if ((properties.Model == BrdfModel::PrismNdf) != static_cast<bool>(properties.GeneratedNdf) ||
+      (properties.GeneratedNdf && !HasValidPrismNdfStorage(*properties.GeneratedNdf))) {
     return nullptr;
   }
   auto material = std::make_shared<Material>(m_NextMaterialID++);

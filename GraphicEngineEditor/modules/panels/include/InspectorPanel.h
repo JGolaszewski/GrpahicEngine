@@ -43,6 +43,8 @@ private:
   void DrawEntityInspector();
   auto DrawPrismNdfEditor(Engine::EntityHandle entity, const std::string& materialGuid,
                           Engine::SceneMaterialDocument& material) -> bool;
+  auto DrawPrismNdfSettings(Engine::SceneMaterialDocument& material) -> bool;
+  void DrawPrismNdfDiagnostics();
   void ResetPrismNdfEditor(bool cancelRequest);
   void PollPrismGeneration();
   std::shared_ptr<Engine::Scene> m_Scene;
@@ -75,9 +77,12 @@ private:
   std::vector<float> m_PrismPreviewHeatmap = std::vector<float>(Engine::PrismNdfSampleCount);
   std::array<float, 64U * 64U> m_PrismPreviewSphere{};
   float m_PrismPreviewMaximum = 0.0F;
+  float m_PrismFixedHeatmapMaximum = 1.0F;
+  bool m_PrismUseFixedHeatmapScale = false;
   float m_PrismPreviewSphereMaximum = 0.0F;
   bool m_PrismPreviewDirty = false;
   std::string m_PrismPreviewPrompt;
   bool m_PrismPreviewDirectional = false;
   bool m_PrismPreviewFromSaved = false;
+  bool m_PrismSavedPreviewStale = false;
 };

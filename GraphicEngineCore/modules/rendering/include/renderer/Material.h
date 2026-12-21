@@ -245,9 +245,13 @@ inline MaterialGpu BuildMaterialGpu(const MaterialProperties& properties) noexce
             : 1.0F;
     gpu.NdfParams.y = properties.GeneratedNdf->residualsEnabled ? 1.0F : 0.0F;
     const auto& ndf = *properties.GeneratedNdf;
+    const uint32_t iblQuality = ndf.iblSampleCount == PrismIblSampleCounts[1] ? 1U
+                              : ndf.iblSampleCount == PrismIblSampleCounts[2] ? 2U : 0U;
     const uint32_t options = (ndf.residualFilter == PrismNdfResidualFilter::QuinticUv ? 1U : 0U) |
                              (ndf.horizonFade ? 2U : 0U) | (ndf.mipmappedResiduals ? 4U : 0U) |
-                             (ndf.equalAngleResiduals ? 8U : 0U);
+                             (ndf.equalAngleResiduals && !ndf.baseNonnegative ? 8U : 0U) | (ndf.baseNonnegative ? 16U : 0U) |
+                             (ndf.UsesCookedDistribution() ? 32U : 0U) | (ndf.forceIsotropic ? 64U : 0U) |
+                             (ndf.filterPixelFootprint ? 128U : 0U) | (iblQuality << 8U);
     gpu.NdfParams.z = static_cast<float>(options);
   }
   return gpu;

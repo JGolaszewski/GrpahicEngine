@@ -1,6 +1,10 @@
 #include "rendering/include/renderer/Material.h"
 
 #include "MaterialBackend.h"
+#include "rendering/include/renderer/PrismNdfMath.h"
+#include <algorithm>
+#include <cmath>
+#include <numbers>
 
 #include <iterator>
 #include <utility>
@@ -57,6 +61,51 @@ void MaterialBackendAccess::SetBindingSet(Material& material, nvrhi::BindingSetH
 }
 
 namespace {
+// A GGX microsurface with projected normal area one has grazing projected area alpha/2.
+float EstimatePrismSmithAlpha(const PrismNdfData& data) {
+  PrismNdfData sampledData = data;
+  sampledData.normalization = 1.0F;
+  sampledData.horizonFade = false;
+  sampledData.mipmappedResiduals = false;
+  const std::vector<std::vector<float>> residualLevels{sampledData.residuals};
+  const auto filtered = data.UsesCookedDistribution() ? BuildCookedPrismNdf(data) : std::vector<float>{};
+  constexpr size_t azimuthCount = 64;
+  constexpr size_t polarCount = 32;
+  constexpr double azimuthStep = 2.0 * std::numbers::pi / azimuthCount;
+  constexpr double polarStep = 0.5 * std::numbers::pi / polarCount;
+  std::array<double, azimuthCount> tangentArea{};
+  double normalArea = 0.0;
+  for (size_t polar = 0; polar < polarCount; ++polar) {
+    const double theta = (static_cast<double>(polar) + 0.5) * polarStep;
+    const double radius = std::sin(theta);
+    for (size_t azimuth = 0; azimuth < azimuthCount; ++azimuth) {
+      const double phi = (static_cast<double>(azimuth) + 0.5) * azimuthStep;
+      const float x = static_cast<float>(radius * std::cos(phi));
+      const float y = static_cast<float>(radius * std::sin(phi));
+      const double distribution = data.UsesCookedDistribution()
+                                      ? SamplePrismNdfGrid(filtered, x, y, data.forceIsotropic)
+                                      : EvaluatePrismNdfPreview(sampledData, residualLevels, x, y, 1.0F, 1.0F);
+      if (std::isfinite(distribution)) {
+        normalArea += distribution * radius * std::cos(theta);
+        tangentArea[azimuth] += distribution * radius * radius;
+      }
+    }
+  }
+  if (normalArea <= 0.0) {
+    return 0.0F;
+  }
+  double maximumArea = 0.0;
+  for (size_t direction = 0; direction < azimuthCount; ++direction) {
+    double area = 0.0;
+    for (size_t azimuth = 0; azimuth < azimuthCount; ++azimuth) {
+      const double angle = (static_cast<double>(azimuth) - static_cast<double>(direction)) * azimuthStep;
+      area += tangentArea[azimuth] * std::max(0.0, std::cos(angle));
+    }
+    maximumArea = std::max(maximumArea, area);
+  }
+  return static_cast<float>(2.0 * maximumArea / normalArea);
+}
+
 bool Equal(const DirectX::XMFLOAT4& left, const DirectX::XMFLOAT4& right) {
   return left.x == right.x && left.y == right.y && left.z == right.z && left.w == right.w;
 }
@@ -95,11 +144,24 @@ Material::Material(uint32_t materialID)
     : m_MaterialID(materialID), m_GpuState(std::make_unique<GpuState>()), m_Constants(BuildMaterialGpu({})) {}
 
 void Material::SetProperties(const MaterialProperties& properties) {
-  if (properties.GeneratedNdf && properties.GeneratedNdf->residuals.size() != PrismNdfSampleCount) {
+  if ((properties.Model == BrdfModel::PrismNdf) != static_cast<bool>(properties.GeneratedNdf) ||
+      (properties.GeneratedNdf && properties.GeneratedNdf != m_GeneratedNdf &&
+       !HasValidPrismNdfStorage(*properties.GeneratedNdf))) {
     return;
   }
-  const MaterialGpu constants = BuildMaterialGpu(properties);
+  MaterialGpu constants = BuildMaterialGpu(properties);
+  constants.NdfParams.w = m_Constants.NdfParams.w;
+  if (properties.GeneratedNdf && properties.GeneratedNdf->baseNonnegative &&
+      !properties.GeneratedNdf->residualsEnabled && !properties.GeneratedNdf->UsesCookedDistribution()) {
+    constants.NdfParams.x = properties.GeneratedNdf == m_GeneratedNdf
+                                ? m_Constants.NdfParams.x
+                                : ComputePrismBasisNormalization(*properties.GeneratedNdf);
+  }
   if (properties.GeneratedNdf != m_GeneratedNdf) {
+    constants.NdfParams.w = properties.GeneratedNdf &&
+                                    (properties.GeneratedNdf->baseNonnegative || properties.GeneratedNdf->UsesCookedDistribution())
+                                ? EstimatePrismSmithAlpha(*properties.GeneratedNdf)
+                                : 0.0F;
     m_GeneratedNdf = properties.GeneratedNdf;
     m_IsDirty = true;
   }

@@ -62,6 +62,18 @@ void CameraPreviewPanel::OnEvent(Engine::Events::Event& event) {
     m_Status = "Rendering camera preview...";
     return true;
   });
+  dispatcher.Dispatch<SceneChangedEvent>([this](const auto& change) -> bool {
+    const auto& scene = change.GetScene();
+    if (m_Camera != Engine::InvalidEntityHandle) {
+      if (m_Scene.lock() != scene || !scene || !scene->World().Has<Engine::Ecs::Camera>(m_Camera)) {
+        Close();
+      } else if (IsOpen()) {
+        m_RefreshRequested = true;
+      }
+    }
+    m_Scene = scene;
+    return false;
+  });
 }
 
 void CameraPreviewPanel::Close() {
@@ -125,7 +137,6 @@ bool CameraPreviewPanel::RenderSelectedCamera() {
   m_ImageHeight = output.Height;
   m_GpuTiming = output.GetGpuTiming();
   m_HasImage = true;
-  m_Zoom = 1.0F;
   m_Status = "Rendered " + std::to_string(m_ImageWidth) + " x " + std::to_string(m_ImageHeight) + " preview.";
   return true;
 }
@@ -205,7 +216,7 @@ void CameraPreviewPanel::Draw() {
     return;
   }
   UpdateExportStatus();
-  if (m_RefreshRequested) {
+  if (m_RefreshRequested && !ImGui::IsAnyItemActive()) {
     m_RefreshRequested = false;
     (void)RenderSelectedCamera();
   }
@@ -218,6 +229,7 @@ void CameraPreviewPanel::Draw() {
       m_IsPanning ? ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove : ImGuiWindowFlags_NoCollapse;
   if (ImGui::Begin("Preview", OpenFlag(), previewWindowFlags)) {
     if (ImGui::Button("Refresh")) {
+      m_RefreshRequested = false;
       (void)RenderSelectedCamera();
     }
     ImGui::SameLine();

@@ -36,6 +36,8 @@ public:
   void SetTexturedPixelShader(nvrhi::ShaderHandle shader) { m_TexturedPS = std::move(shader); }
 
   void UpdateDirtyMaterials(nvrhi::ICommandList* commandList);
+  /// Records a dirty material's uploads and finalizes its bindings before a draw packet takes ownership.
+  [[nodiscard]] bool EnsureMaterialUploaded(nvrhi::ICommandList* commandList, Material& material);
   void SetMaxTextureAnisotropy(uint32_t maxAnisotropy) noexcept;
   nvrhi::BindingLayoutHandle GetStandardMaterialLayout() const;
   nvrhi::TextureHandle GetFallbackColorTexture() const;

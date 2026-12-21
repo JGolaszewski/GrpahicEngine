@@ -158,10 +158,19 @@ TEST(ScenePersistenceTests, GeneratedNdfCoefficientsResidualAndPromptRoundTrip) 
   material.brdfModel = "prismNdf";
   material.generatedNdf.emplace();
   material.generatedNdf->directional = true;
+  material.generatedNdf->data.centerOffset = {0.12F, -0.07F};
+  material.generatedNdf->data.filterDecodedNdf = true;
+  material.generatedNdf->data.forceIsotropic = true;
+  material.generatedNdf->data.ringFilterStrength = 0.5F;
+  material.generatedNdf->data.singleLobeStrength = 0.75F;
+  material.generatedNdf->data.preserveSingleLobeProfile = true;
+  material.generatedNdf->data.filterPixelFootprint = true;
+  material.generatedNdf->data.iblSampleCount = 512;
   material.generatedNdf->prompt = "brushed cobalt metal, fine anisotropic grain";
   material.generatedNdf->modelVersion = "prism-models-v1";
   material.generatedNdf->exporterVersion = "decoder-v2";
   material.generatedNdf->data.normalization = 0.875F;
+  material.generatedNdf->data.baseNonnegative = true;
   material.generatedNdf->data.residualsEnabled = false;
   material.generatedNdf->data.residualFilter = Engine::PrismNdfResidualFilter::QuinticUv;
   material.generatedNdf->data.horizonFade = false;
@@ -186,14 +195,24 @@ TEST(ScenePersistenceTests, GeneratedNdfCoefficientsResidualAndPromptRoundTrip) 
   const auto& generatedNdf = restoredMaterial->generatedNdf;
   ASSERT_TRUE(generatedNdf.has_value());
   const auto& restored = *generatedNdf;
+  EXPECT_EQ(restored.dataVersion, Engine::PrismNdfDataVersion);
   EXPECT_EQ(restored.data.zernikeCoefficients, material.generatedNdf->data.zernikeCoefficients);
   EXPECT_EQ(restored.data.residuals, material.generatedNdf->data.residuals);
   EXPECT_FLOAT_EQ(restored.data.normalization, 0.875F);
+  EXPECT_TRUE(restored.data.baseNonnegative);
   EXPECT_FALSE(restored.data.residualsEnabled);
   EXPECT_EQ(restored.data.residualFilter, Engine::PrismNdfResidualFilter::QuinticUv);
   EXPECT_FALSE(restored.data.horizonFade);
   EXPECT_FALSE(restored.data.mipmappedResiduals);
   EXPECT_FALSE(restored.data.equalAngleResiduals);
+  EXPECT_EQ(restored.data.centerOffset, material.generatedNdf->data.centerOffset);
+  EXPECT_EQ(restored.data.filterDecodedNdf, material.generatedNdf->data.filterDecodedNdf);
+  EXPECT_EQ(restored.data.forceIsotropic, material.generatedNdf->data.forceIsotropic);
+  EXPECT_FLOAT_EQ(restored.data.ringFilterStrength, 0.5F);
+  EXPECT_FLOAT_EQ(restored.data.singleLobeStrength, 0.75F);
+  EXPECT_TRUE(restored.data.preserveSingleLobeProfile);
+  EXPECT_TRUE(restored.data.filterPixelFootprint);
+  EXPECT_EQ(restored.data.iblSampleCount, 512U);
   EXPECT_EQ(restored.prompt, material.generatedNdf->prompt);
   EXPECT_EQ(restored.modelVersion, "prism-models-v1");
   EXPECT_EQ(restored.exporterVersion, "decoder-v2");
@@ -205,6 +224,7 @@ TEST(ScenePersistenceTests, GeneratedNdfCoefficientsResidualAndPromptRoundTrip) 
   EXPECT_EQ(materialJson.at("entities").at(0).at("material").at("generatedNdf").at("residuals").size(),
             Engine::PrismNdfSampleCount);
   EXPECT_EQ(materialJson.at("entities").at(0).at("material").at("generatedNdf").at("residualFilter"), "quinticUv");
+  EXPECT_TRUE(materialJson.at("entities").at(0).at("material").at("generatedNdf").at("baseNonnegative").get<bool>());
 }
 
 TEST(ScenePersistenceTests, GeneratedNdfResidualsStayOffCommonMaterialStackLayouts) {
@@ -249,6 +269,7 @@ TEST(ScenePersistenceTests, GeneratedNdfLoadsLegacy64GridAndResamplesWhenCanonic
   EXPECT_TRUE(migrated.data.horizonFade);
   EXPECT_TRUE(migrated.data.mipmappedResiduals);
   EXPECT_TRUE(migrated.data.equalAngleResiduals);
+  EXPECT_FALSE(migrated.data.baseNonnegative);
   EXPECT_EQ(migrated.gridSize, Engine::PrismNdfGridSize);
   EXPECT_EQ(migrated.data.residuals.front(), legacyResiduals.front());
   EXPECT_EQ(migrated.data.residuals.back(), legacyResiduals.back());
@@ -258,6 +279,66 @@ TEST(ScenePersistenceTests, GeneratedNdfLoadsLegacy64GridAndResamplesWhenCanonic
   } else {
     EXPECT_EQ(migrated.data.residuals, legacyResiduals);
   }
+}
+
+TEST(ScenePersistenceTests, GeneratedNdfV5KeepsExistingFilterAndDefaultsSingleLobeOff) {
+  TemporaryProject project;
+  const auto path = project.Root() / "legacy-generated-ndf-v5.scene.json";
+  const nlohmann::json generated = {
+      {"gridSize", Engine::PrismNdfGridSize},
+      {"degree", Engine::PrismNdfDegree},
+      {"dataVersion", 5},
+      {"normalization", 1.0F},
+      {"ringFilterStrength", 0.5F},
+      {"zernikeCoefficients", std::vector<float>(Engine::PrismNdfCoefficientCount, 0.0F)},
+      {"residuals", std::vector<float>(Engine::PrismNdfSampleCount, 0.0F)},
+  };
+  {
+    std::ofstream scene(path, std::ios::binary | std::ios::trunc);
+    scene << nlohmann::json{{"schemaVersion", Engine::CurrentSceneSchemaVersion},
+                            {"unitsPerMeter", 1.0F},
+                            {"entities",
+                             {{{"id", 1},
+                               {"primitiveType", "sphere"},
+                               {"material", {{"brdfModel", "prismNdf"}, {"generatedNdf", generated}}}}}}};
+  }
+  const auto loaded = Engine::SceneSerializer::Load(path);
+  ASSERT_TRUE(loaded) << loaded.error;
+  ASSERT_EQ(loaded.document.entities.size(), 1U);
+  const auto& material = loaded.document.entities.front().material;
+  ASSERT_TRUE(material && material->generatedNdf);
+  EXPECT_EQ(material->generatedNdf->dataVersion, Engine::PrismNdfDataVersion);
+  EXPECT_FLOAT_EQ(material->generatedNdf->data.ringFilterStrength, 0.5F);
+  EXPECT_FLOAT_EQ(material->generatedNdf->data.singleLobeStrength, 0.0F);
+  EXPECT_FALSE(material->generatedNdf->data.preserveSingleLobeProfile);
+}
+
+TEST(ScenePersistenceTests, GeneratedNdfV2DefaultsToUnclampedBasisWhenMigrated) {
+  TemporaryProject project;
+  const auto path = project.Root() / "legacy-generated-ndf-v2.scene.json";
+  const nlohmann::json generated = {
+      {"gridSize", Engine::PrismNdfGridSize},
+      {"degree", Engine::PrismNdfDegree},
+      {"dataVersion", 2},
+      {"normalization", 1.0F},
+      {"zernikeCoefficients", std::vector<float>(Engine::PrismNdfCoefficientCount, 0.0F)},
+      {"residuals", std::vector<float>(Engine::PrismNdfSampleCount, 0.0F)},
+  };
+  {
+    std::ofstream scene(path, std::ios::binary | std::ios::trunc);
+    scene << nlohmann::json{{"schemaVersion", Engine::CurrentSceneSchemaVersion},
+                            {"unitsPerMeter", 1.0F},
+                            {"entities", {{{"id", 1}, {"primitiveType", "sphere"},
+                                           {"material", {{"brdfModel", "prismNdf"}, {"generatedNdf", generated}}}}}}};
+  }
+  const auto loaded = Engine::SceneSerializer::Load(path);
+  ASSERT_TRUE(loaded) << loaded.error;
+  ASSERT_FALSE(loaded.document.entities.empty());
+  ASSERT_TRUE(loaded.document.entities.front().material.has_value());
+  ASSERT_TRUE(loaded.document.entities.front().material->generatedNdf.has_value());
+  const auto& restored = *loaded.document.entities.front().material->generatedNdf;
+  EXPECT_EQ(restored.dataVersion, Engine::PrismNdfDataVersion);
+  EXPECT_FALSE(restored.data.baseNonnegative);
 }
 
 TEST(ScenePersistenceTests, GeneratedNdfRejectsWrongCoefficientCountAndUnsupportedVersion) {
@@ -376,6 +457,16 @@ TEST(ScenePersistenceTests, GeneratedNdfValidationFailureMatrixRejectsInvalidPay
   payload = validPayload();
   payload["residualFilter"] = 1;
   expectRejected(payload);
+  const nlohmann::json invalidOptions{{"ringFilterStrength", 1.5},
+                                      {"singleLobeStrength", -0.5},
+      {"preserveSingleLobeProfile", 1},
+                                      {"filterPixelFootprint", "enabled"},
+                                      {"iblSampleCount", 100000}};
+  for (const auto& [key, invalid] : invalidOptions.items()) {
+    payload = validPayload();
+    payload[key] = invalid;
+    expectRejected(payload);
+  }
   for (const char* option : {"horizonFade", "mipmappedResiduals", "equalAngleResiduals"}) {
     payload = validPayload();
     payload[option] = "enabled";
@@ -861,14 +952,15 @@ TEST(ScenePersistenceTests, MigratesLegacySpecularGlossinessBrdfToWorkflow) {
 TEST(ScenePersistenceTests, RejectsUnsupportedSchemaVersion) {
   TemporaryProject project;
   Engine::AssetManager assets(project.Root());
+  constexpr auto futureVersion = Engine::CurrentSceneSchemaVersion + 1U;
   {
     std::ofstream scene(project.Root() / "future-schema.scene.json", std::ios::binary);
-    scene << R"({"schemaVersion":10,"unitsPerMeter":1.0,"entities":[]})";
+    scene << "{\"schemaVersion\":" << futureVersion << ",\"unitsPerMeter\":1.0,\"entities\":[]}";
   }
 
   const auto loaded = assets.LoadScene("future-schema.scene.json");
   EXPECT_FALSE(loaded);
-  EXPECT_NE(loaded.error.find("unsupported scene schema version 10"), std::string::npos);
+  EXPECT_NE(loaded.error.find("unsupported scene schema version " + std::to_string(futureVersion)), std::string::npos);
 }
 
 TEST(ScenePersistenceTests, RejectsMalformedEntityLightAndCameraFields) {

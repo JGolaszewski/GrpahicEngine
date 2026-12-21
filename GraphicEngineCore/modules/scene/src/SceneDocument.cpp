@@ -232,9 +232,30 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
   }
   std::vector<std::string> warnings;
   KnownKeys(value,
-            {"gridSize", "degree", "dataVersion", "directional", "prompt", "modelVersion", "exporterVersion",
-             "normalization", "zernikeCoefficients", "residuals", "residualsEnabled", "residualFilter", "horizonFade",
-             "mipmappedResiduals", "equalAngleResiduals"},
+            {"gridSize",
+             "degree",
+             "dataVersion",
+             "directional",
+             "prompt",
+             "modelVersion",
+             "exporterVersion",
+             "normalization",
+             "zernikeCoefficients",
+             "residuals",
+             "baseNonnegative",
+             "residualsEnabled",
+             "residualFilter",
+             "horizonFade",
+             "mipmappedResiduals",
+             "equalAngleResiduals",
+             "filterDecodedNdf",
+             "centerOffset",
+             "forceIsotropic",
+             "ringFilterStrength",
+             "filterPixelFootprint",
+             "iblSampleCount",
+             "singleLobeStrength",
+             "preserveSingleLobeProfile"},
             warnings, "generatedNdf");
   for (const char* required :
        {"gridSize", "degree", "dataVersion", "normalization", "zernikeCoefficients", "residuals"}) {
@@ -282,9 +303,31 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
     }
     serializedResiduals.push_back(static_cast<float>(number));
   }
-  if (generated.gridSize == PrismNdfGridSize && generated.dataVersion == PrismNdfDataVersion &&
+  const uint32_t serializedVersion = generated.dataVersion;
+  if (serializedVersion >= 5 &&
+      (!ReadNumber(value, "ringFilterStrength", generated.data.ringFilterStrength, error) ||
+       !ReadBool(value, "filterPixelFootprint", generated.data.filterPixelFootprint, error) ||
+       !readUint("iblSampleCount", generated.data.iblSampleCount))) {
+    return false;
+  }
+  if (serializedVersion >= 6 && !ReadNumber(value, "singleLobeStrength", generated.data.singleLobeStrength, error)) {
+    return false;
+  }
+  if (serializedVersion >= 7 &&
+      !ReadBool(value, "preserveSingleLobeProfile", generated.data.preserveSingleLobeProfile, error)) {
+    return false;
+  }
+  if (serializedVersion >= 4 && value.contains("centerOffset") &&
+      !ReadFloatArray(value.at("centerOffset"), generated.data.centerOffset, "generatedNdf.centerOffset", error)) {
+    return false;
+  }
+  if (generated.gridSize == PrismNdfGridSize && generated.dataVersion >= 2 &&
+      generated.dataVersion <= PrismNdfDataVersion &&
       serializedResiduals.size() == PrismNdfSampleCount) {
     generated.data.residuals = std::move(serializedResiduals);
+    // Versions 1 and 2 stored an unclamped fit. Version 3 introduced activation metadata
+    // but had no non-destructive cook settings; those fields default off on migration.
+    generated.dataVersion = PrismNdfDataVersion;
   } else if (generated.gridSize == 64 && generated.dataVersion == 1 && serializedResiduals.size() == size_t{64} * 64 &&
              PrismNdfGridSize != 64) {
     // Schema-v9 assets stored the residual over a 64x64 grid. Preserve those
@@ -346,6 +389,13 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
     }
     generated.data.residualsEnabled = value.at("residualsEnabled").get<bool>();
   }
+  if (value.contains("baseNonnegative")) {
+    if (!value.at("baseNonnegative").is_boolean()) {
+      error = "generatedNdf.baseNonnegative must be a boolean";
+      return false;
+    }
+    generated.data.baseNonnegative = serializedVersion >= 3 && value.at("baseNonnegative").get<bool>();
+  }
   if (value.contains("residualFilter")) {
     if (!value.at("residualFilter").is_string()) {
       error = "generatedNdf.residualFilter must be a string";
@@ -360,10 +410,16 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
     }
   }
   for (const auto& [key, option] :
-       std::array<std::pair<const char*, bool*>, 3>{{{"horizonFade", &generated.data.horizonFade},
+       std::array<std::pair<const char*, bool*>, 5>{{{"horizonFade", &generated.data.horizonFade},
                                                      {"mipmappedResiduals", &generated.data.mipmappedResiduals},
-                                                     {"equalAngleResiduals", &generated.data.equalAngleResiduals}}}) {
+                                                     {"equalAngleResiduals", &generated.data.equalAngleResiduals},
+                                                     {"filterDecodedNdf", &generated.data.filterDecodedNdf},
+                                                     {"forceIsotropic", &generated.data.forceIsotropic}}}) {
     if (value.contains(key)) {
+      const auto name = std::string_view(key);
+      if (serializedVersion < 4 && (name == "filterDecodedNdf" || name == "forceIsotropic")) {
+        continue;
+      }
       if (!value.at(key).is_boolean()) {
         error = std::string("generatedNdf.") + key + " must be a boolean";
         return false;
@@ -371,13 +427,8 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
       *option = value.at(key).get<bool>();
     }
   }
-  const bool finiteCoefficients =
-      std::ranges::all_of(generated.data.zernikeCoefficients, [](float sample) { return std::isfinite(sample); });
-  const bool finiteResiduals =
-      std::ranges::all_of(generated.data.residuals, [](float sample) { return std::isfinite(sample); });
-  if (generated.gridSize != PrismNdfGridSize || generated.data.residuals.size() != PrismNdfSampleCount ||
-      generated.degree != PrismNdfDegree || generated.dataVersion != PrismNdfDataVersion || !finiteCoefficients ||
-      !finiteResiduals || !std::isfinite(generated.data.normalization) || generated.data.normalization <= 0.0F) {
+  if (generated.gridSize != PrismNdfGridSize || generated.degree != PrismNdfDegree ||
+      generated.dataVersion != PrismNdfDataVersion || !HasValidPrismNdfStorage(generated.data)) {
     error = "generatedNdf has unsupported dimensions/version or non-finite data";
     return false;
   }
@@ -576,12 +627,8 @@ auto IsValidMaterial(const SceneMaterialDocument& material) -> bool {
       material.generatedNdf.has_value() == (material.brdfModel == "prismNdf") &&
       (!material.generatedNdf ||
        (material.generatedNdf->gridSize == PrismNdfGridSize &&
-        material.generatedNdf->data.residuals.size() == PrismNdfSampleCount &&
         material.generatedNdf->degree == PrismNdfDegree && material.generatedNdf->dataVersion == PrismNdfDataVersion &&
-        std::isfinite(material.generatedNdf->data.normalization) && material.generatedNdf->data.normalization > 0.0F &&
-        std::ranges::all_of(material.generatedNdf->data.zernikeCoefficients,
-                            [](float value) { return std::isfinite(value); }) &&
-        std::ranges::all_of(material.generatedNdf->data.residuals, [](float value) { return std::isfinite(value); })));
+        HasValidPrismNdfStorage(material.generatedNdf->data)));
   const bool validWorkflow = material.workflow == "metallicRoughness" || material.workflow == "specularGlossiness";
   if (!validBrdf || !validGeneratedNdf || !validWorkflow ||
       (material.specularMode != "ior" && material.specularMode != "explicitF0") ||
@@ -681,6 +728,7 @@ auto MaterialJson(const SceneMaterialDocument& material) -> Json {
                               {"modelVersion", generated.modelVersion},
                               {"exporterVersion", generated.exporterVersion},
                               {"normalization", generated.data.normalization},
+                              {"baseNonnegative", generated.data.baseNonnegative},
                               {"zernikeCoefficients", generated.data.zernikeCoefficients},
                               {"residuals", generated.data.residuals},
                               {"residualsEnabled", generated.data.residualsEnabled},
@@ -689,7 +737,15 @@ auto MaterialJson(const SceneMaterialDocument& material) -> Json {
                                                      : "bilinear"},
                               {"horizonFade", generated.data.horizonFade},
                               {"mipmappedResiduals", generated.data.mipmappedResiduals},
-                              {"equalAngleResiduals", generated.data.equalAngleResiduals}};
+                              {"equalAngleResiduals", generated.data.equalAngleResiduals},
+                              {"filterDecodedNdf", generated.data.filterDecodedNdf},
+                              {"centerOffset", generated.data.centerOffset},
+                              {"forceIsotropic", generated.data.forceIsotropic},
+                              {"ringFilterStrength", generated.data.ringFilterStrength},
+                              {"singleLobeStrength", generated.data.singleLobeStrength},
+                              {"preserveSingleLobeProfile", generated.data.preserveSingleLobeProfile},
+                              {"filterPixelFootprint", generated.data.filterPixelFootprint},
+                              {"iblSampleCount", generated.data.iblSampleCount}};
   }
   return result;
 }

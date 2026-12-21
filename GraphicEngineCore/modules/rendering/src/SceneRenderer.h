@@ -107,14 +107,14 @@ public:
   inline const SubmissionStats& GetSubmissionStats() const { return m_SubmissionStats; }
 
 private:
-  void CullAndFillView(::Engine::Renderer::RenderView* view);
-  void SubmitSubmesh(::Engine::Renderer::RenderView* view, const ::Engine::Ecs::WorldTransform& transform,
-                     ::Engine::EntityHandle entity, const ::Engine::Ecs::MeshRenderer& meshRenderer,
-                     const ::Engine::Renderer::Submesh& submesh, DirectX::FXMMATRIX viewProjection,
-                     const nvrhi::FramebufferInfoEx& framebufferInfo);
-  auto MaterialForSubmesh(const ::Engine::Renderer::RenderView* view, ::Engine::EntityHandle entity,
-                          const ::Engine::Ecs::MeshRenderer& meshRenderer, const ::Engine::Renderer::Submesh& submesh)
-      -> std::shared_ptr<::Engine::Renderer::Material>;
+  void CullAndFillView(nvrhi::ICommandList* commandList, ::Engine::Renderer::RenderView* view);
+  void SubmitSubmesh(nvrhi::ICommandList* commandList, ::Engine::Renderer::RenderView* view,
+                     const ::Engine::Ecs::WorldTransform& transform, ::Engine::EntityHandle entity,
+                     const ::Engine::Ecs::MeshRenderer& meshRenderer, const ::Engine::Renderer::Submesh& submesh,
+                     DirectX::FXMMATRIX viewProjection, const nvrhi::FramebufferInfoEx& framebufferInfo);
+  auto MaterialForSubmesh(nvrhi::ICommandList* commandList, const ::Engine::Renderer::RenderView* view,
+                          ::Engine::EntityHandle entity, const ::Engine::Ecs::MeshRenderer& meshRenderer,
+                          const ::Engine::Renderer::Submesh& submesh) -> std::shared_ptr<::Engine::Renderer::Material>;
   bool IsSubmeshVisible(::Engine::Renderer::RenderView* view, const ::Engine::Renderer::Submesh& submesh,
                         DirectX::FXMMATRIX world, const DirectX::XMFLOAT4X4& worldTransform);
   bool ConfigureAndQueuePacket(::Engine::Renderer::RenderView* view, const ::Engine::Ecs::MeshRenderer& meshRenderer,

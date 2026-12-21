@@ -1041,6 +1041,7 @@ void Editor::ProcessPanelEvent(std::unique_ptr<Engine::Events::Event> event) {
       BroadcastEvent(feedback);
       return true;
     }
+    request.AcknowledgeCommitted();
     AssetWorkflowFeedbackEvent feedback(true, "PRISM NDF applied to the shared material; one undo step was added");
     BroadcastEvent(feedback);
     return true;

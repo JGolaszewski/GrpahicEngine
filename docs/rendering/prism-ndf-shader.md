@@ -11,9 +11,12 @@ For `x² + y² <= 1`, the basis is evaluated as
 `P_k^(0,|m|)(2r² - 1) * component((x + iy)^|m|)`, where
 `k = (n - |m|) / 2`. The Jacobi polynomial is computed by recurrence. This
 avoids factorials, multinomial evaluation, `atan2`, and trigonometric functions
-in the pixel path. `PrismZernikeNdf` accumulates the linear combination, adds
-the caller-sampled **signed** residual, clamps the sum at zero, masks outside
-the unit disk, and multiplies by the supplied projected-energy normalization.
+in the pixel path. `PrismZernikeNdf` optionally clamps the coefficient basis
+before adding the caller-sampled **signed** residual (the v1.1 model contract),
+then clamps the sum at zero, masks outside the unit disk, and multiplies by the
+supplied projected-energy normalization. Legacy least-squares payloads keep the
+unclamped-basis interpretation.
+The v1.1 direct and environment shaders sample the same baked coefficient grid. Legacy direct lighting still evaluates the analytic basis.
 The caller owns residual texture sampling and must use identical coordinates,
 filtering, coefficient order, residual sign, and normalization in both material
 shader variants.
@@ -31,15 +34,21 @@ selected options, and samples the panorama at `t12`/`s12`.
 
 `NdfParams.z` is a bitfield: bit 0 selects Quintic UV filtering, bit 1 enables
 horizon fade, bit 2 enables mipmapped residual sampling, and bit 3 enables equal-angle
-mapping. Quintic UV applies `6f^5 - 15f^4 + 10f^3` independently per coordinate
+mapping for legacy payloads. PRISM v1.1 residuals share the coefficients' projected-disk encoding and do not use that remap. Quintic UV applies `6f^5 - 15f^4 + 10f^3` independently per coordinate
 before the linear sample. Equal-angle mapping remaps the residual lookup radius as
 `asin(r)/(pi/2)` without changing the source grid. The residual texture contains
-eight levels, 128x128 through 1x1, formed by averaging signed 2x2 footprints.
+eight levels, 128x128 through 1x1, formed by averaging signed 2x2 footprints. For v1.1 the averaging carries
+disk coverage so invalid samples do not dilute valid signed values.
 When mipmapping is enabled, direct and environment residual samples use screen-space
 gradients with the mipmapped anisotropic sampler (8x maximum); disabling it selects level zero. Each
 residual lookup still uses one hardware texture sample. Horizon fade multiplies
-only the signed residual by `smoothstep(0, 0.1, saturate(dot(N,V)))`; the coefficient
-basis and normalization path are unchanged.
+only the signed residual by `smoothstep(0, 0.1, saturate(dot(N,V)))`.
+New v1.1 predictions default to a view-independent NDF. The optional
+horizon fade is an artistic control that changes the BRDF under a view/light swap.
+Decoder grid endpoints are mapped to texel centers for v1.1 CPU preview and both GPU texture lookups.
+Bit 4 marks payloads whose coefficient base is nonnegative before residual
+addition. The flag is persisted with the generated NDF and defaults off for
+existing payloads.
 
 The GPU returns zero from PRISM environment specular when `N·V <= 1e-6`,
 matching the direct BRDF hemisphere guard. The Inspector heatmap has an explicit
@@ -65,7 +74,10 @@ the CPU basis against an independent factorial definition, double-precision
 reconstruction, disk boundary/exterior behavior, signed residual, clamp, and
 normalization.
 
-The PRISM IBL loop samples the projected unit disk uniformly in area using
+The PRISM IBL loop uses 128, 512 or 2048 samples per material. Option bits 8–9 encode the sample budget,
+and legacy materials use 128. Its integer golden-angle phase maps to a bounded sincos argument, avoiding radial
+drift from repeated float rotations. Each sample has an area weight of π/N, independent of the number of accepted
+light directions. The PRISM IBL loop samples the projected unit disk uniformly in area using
 `r = sqrt((i + 0.5) / N)`. Its per-sample integrand is the BRDF half-vector
 change of variables: `D(h) * G(v,l) * F(v,h) * (v·h) / ((n·v)(n·h))`.
 Since the disk sample PDF is `1/π`, the final `π / N` multiplier is the
@@ -128,3 +140,32 @@ $env:ENGINE_PRISM_GPU_TIMING = '1'
 out/build/x64-debug/bin/GraphicEngineUnitTests.exe `
   --gtest_filter=PrismNdfGpuParityTests.NvidiaD3D11TimestampMeasuresPrismEnvironmentRenderCost
 ```
+
+New component predictions and explicitly filtered payloads use a conservative scalar Smith proxy. CPU quadrature
+matches the largest horizontal projected microsurface area relative to the normal projected area against GGX
+(grazing area alpha/2). The shader uses the larger of this proxy and the authored material alpha for PRISM only.
+This estimate uses the selected basis-only or full NDF at level zero. Direct evaluation cancels the Smith denominator
+against the microfacet cosine factors before multiplying by the incident cosine, and IBL uses the corresponding ratio.
+
+For v1.1, the unfiltered basis-only mode computes its own level-zero projected normalization. The original full-grid scale remains in the material asset.
+
+PRISM orientation follows the mesh material tangent and its handedness. Normal-map UV transforms still affect the
+normal-map frame. After normal mapping, PRISM reprojects the material tangent onto the perturbed normal and uses the
+material bitangent as the orientation reference when the tangent projection degenerates.
+
+PRISM IBL uses a deterministic golden-angle pattern in the material frame. Identical shading inputs now use the same
+quadrature points across pixels. This removes variation from the screen-space phase hash. Narrow lobes or sharp
+environment lighting can still exhibit finite-sample error and should be compared against high-sample references.
+
+## Comparing PRISM render regressions
+
+Save one generated material per prediction and reuse it across builds. Record the engine commit, model provenance,
+camera, resolution, mesh, material roughness and metallic, residual mode, filter, environment, light and GPU driver.
+Export the linear specular-lighting, diffuse-lighting and world-normal AOVs to EXR. Save one capture with the
+environment off and a second with direct lights off. A composite PNG cannot identify which lighting path changed.
+
+For a tangent-frame check, compare a directional prediction, a rotationally isotropic prediction and analytical GGX
+on the same sphere. Inspect world normals around the old positive and negative X singularities, the UV seam and
+both poles. Test both a flat normal texture and a strong normal map. For grazing response, move V and L independently,
+then together on the same and opposite azimuths. Use matching incident radiance and report linear specular values
+and the peak location. Keep a second material with residuals disabled to distinguish basis and residual effects.

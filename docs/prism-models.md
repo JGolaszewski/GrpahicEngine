@@ -25,6 +25,7 @@ PRISM preset, then build its run target:
 
 ```powershell
 python scripts/download_prism_models.py
+python scripts/test_prism_model_manifest.py
 python scripts/stage_prism_runtime.py
 python scripts/validate_prism_onnx_contract.py
 cmake --preset x64-release-prism
@@ -71,16 +72,20 @@ expected byte counts and SHA-256 values before use. Staging builds a clean
 sibling tree and swaps it into place only after validation; verified existing
 model files may be reused, while stale files are removed from the managed
 model directory. If staging fails, the previously installed directory remains
-available. The pinned decoder emits
-only `ndf_grid_flat` (`float32[1,16384]`); it does not emit Zernike
-coefficients. The release validator requires this output name, dtype, and
-shape and rejects unexpected decoder outputs. After native C++ ONNX inference,
-the material generation service must fit the returned 128×128 grid to the
-45-term degree-8 Zernike basis using least squares, then retain the signed
-per-sample residual `grid - fitted_basis`. Rendering evaluates the fitted
-polynomial and adds the residual, preserving the decoded grid at its samples.
-The fit and residual construction belong to the C++ generation/postprocessing
-path, not to the ONNX model or release validator.
+available. PRISM model assets come only from release `prism-onnx-v1.1.0`;
+E5 encoder and tokenizer assets remain pinned to their separate release. The
+retriever consumes the E5 embedding and seven parsed material-control features.
+The decoder contract requires exactly three outputs:
+`zernike_coefficients float32[1,45]`, `residual_grid float32[1,1,128,128]`,
+and `ndf_grid_flat float32[1,16384]`. Native inference validates each output
+and verifies the component reconstruction against the compatibility grid. It
+keeps the learned coefficients and residual directly; no second polynomial fit
+is performed. The v1.1 reconstruction is
+`max(max(zernike(coefficients), 0) + residual, 0) * unitDiskMask`. The separate
+`baseNonnegative` payload flag preserves this activation order in direct,
+environment, preview, and saved-material paths. Directional requests store a disk-space centering offset alongside unchanged decoder
+coefficients and residual samples. The renderer and preview use bilinear zero-fill
+to center the selected reconstruction before normalization.
 
 ## Runtime boundary
 
@@ -91,7 +96,7 @@ for roughness, anisotropy, and axial orientation. If directional mode is enabled
 and the prompt omits anisotropy, native inference supplies maximum normalized
 anisotropy while preserving any authored numeric controls. Python performs no
 model inference. The bundle supplies ONNX Runtime CPU libraries for the
-native C++ E5, text predictor, and decoder inference service. The package smoke
+native C++ E5, retriever, and decoder inference service. The package smoke
 executable runs a real directional prompt through that service and checks the
 returned prompt, provenance, finite coefficients and residuals, and positive
 normalization. The worker's startup handshake and per-request errors use JSON

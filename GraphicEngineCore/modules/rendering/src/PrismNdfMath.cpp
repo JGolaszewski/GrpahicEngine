@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <utility>
 
 namespace Engine::Renderer {
@@ -157,24 +158,53 @@ auto EvaluatePrismZernikeBasis(uint32_t coefficientIndex, double x, double y) no
   return 0.0;
 }
 
-auto BuildPrismNdfResidualMipChain(std::span<const float> residuals) -> std::vector<std::vector<float>> {
+auto BuildPrismNdfResidualMipChain(std::span<const float> residuals, bool useDiskCoverage)
+    -> std::vector<std::vector<float>> {
   if (residuals.size() != PrismNdfSampleCount) {
     return {};
   }
   std::vector<std::vector<float>> levels;
   levels.emplace_back(residuals.begin(), residuals.end());
+  std::vector<float> coverage;
+  if (useDiskCoverage) {
+    constexpr int extent = static_cast<int>(PrismNdfGridSize) - 1;
+    coverage.resize(PrismNdfSampleCount);
+    for (int row = 0; row <= extent; ++row) {
+      for (int column = 0; column <= extent; ++column) {
+        const int x = 2 * column - extent;
+        const int y = 2 * row - extent;
+        coverage[static_cast<size_t>(row) * PrismNdfGridSize + static_cast<size_t>(column)] =
+            x * x + y * y <= extent * extent ? 1.0F : 0.0F;
+      }
+    }
+  }
   uint32_t size = PrismNdfGridSize;
   while (size > 1) {
     const uint32_t nextSize = size / 2;
     auto& previous = levels.back();
     std::vector<float> next(static_cast<size_t>(nextSize) * nextSize);
+    std::vector<float> nextCoverage(useDiskCoverage ? next.size() : 0);
     for (uint32_t y = 0; y < nextSize; ++y) {
       for (uint32_t x = 0; x < nextSize; ++x) {
         const size_t top = (static_cast<size_t>(y) * 2U) * size + static_cast<size_t>(x) * 2U;
-        next[static_cast<size_t>(y) * nextSize + x] =
-            0.25F * (previous[top] + previous[top + 1] + previous[top + size] + previous[top + size + 1]);
+        const size_t target = static_cast<size_t>(y) * nextSize + x;
+        if (useDiskCoverage) {
+          const std::array<size_t, 4> footprint{top, top + 1, top + size, top + size + 1};
+          float total = 0.0F;
+          float weighted = 0.0F;
+          for (const size_t index : footprint) {
+            total += coverage[index];
+            weighted += previous[index] * coverage[index];
+          }
+          nextCoverage[target] = total * 0.25F;
+          next[target] = total > 0.0F ? weighted / total : 0.0F;
+        } else {
+          next[target] =
+              0.25F * (previous[top] + previous[top + 1] + previous[top + size] + previous[top + size + 1]);
+        }
       }
     }
+    coverage = std::move(nextCoverage);
     levels.push_back(std::move(next));
     size = nextSize;
   }
@@ -184,13 +214,18 @@ auto BuildPrismNdfResidualMipChain(std::span<const float> residuals) -> std::vec
 namespace {
 auto MapPreviewResidualUv(const PrismNdfData& data, float x, float y) -> std::array<float, 2> {
   const float radius = std::sqrt(x * x + y * y);
-  if (data.equalAngleResiduals && radius > 1.0e-6F) {
+  if (data.equalAngleResiduals && !data.baseNonnegative && radius > 1.0e-6F) {
     const float mappedRadius = std::asin(std::min(radius, 1.0F)) * (2.0F / std::numbers::pi_v<float>);
     x *= mappedRadius / radius;
     y *= mappedRadius / radius;
   }
   float u = x * 0.5F + 0.5F;
   float v = y * 0.5F + 0.5F;
+  if (data.baseNonnegative) {
+    constexpr float size = static_cast<float>(PrismNdfGridSize);
+    u = (u * (size - 1.0F) + 0.5F) / size;
+    v = (v * (size - 1.0F) + 0.5F) / size;
+  }
   if (data.residualFilter == PrismNdfResidualFilter::QuinticUv) {
     const auto warp = [](float coordinate) {
       const float texel = coordinate * static_cast<float>(PrismNdfGridSize) - 0.5F;
@@ -248,6 +283,9 @@ auto EvaluatePrismNdfPreview(const PrismNdfData& data, const std::vector<std::ve
   for (uint32_t index = 0; index < PrismNdfCoefficientCount; ++index) {
     value += static_cast<double>(data.zernikeCoefficients[index]) * EvaluatePrismZernikeBasis(index, x, y);
   }
+  if (data.baseNonnegative) {
+    value = (std::max)(0.0, value);
+  }
   const auto uv = MapPreviewResidualUv(data, x, y);
   const auto uvX = MapPreviewResidualUv(data, x + footprint, y);
   const auto uvY = MapPreviewResidualUv(data, x, y + footprint);
@@ -269,6 +307,325 @@ auto EvaluatePrismNdfPreview(const PrismNdfData& data, const std::vector<std::ve
   value = (std::max)(0.0, value + residual);
   return static_cast<float>(value * data.normalization);
 }
+auto SamplePrismNdfGrid(std::span<const float> grid, float x, float y, bool forceIsotropic) -> float {
+  if (grid.size() != PrismNdfSampleCount || !std::isfinite(x) || !std::isfinite(y)) {
+    return 0.0F;
+  }
+  return forceIsotropic ? static_cast<float>(SampleGrid(grid, std::hypot(x, y), 0.0))
+                        : static_cast<float>(SampleGrid(grid, x, y));
+}
+
+namespace {
+auto ReconstructPrismNdfGrid(const PrismNdfData& data, bool includeResidual) -> std::vector<float> {
+  if (data.residuals.size() != PrismNdfSampleCount) {
+    return {};
+  }
+  constexpr int size = static_cast<int>(PrismNdfGridSize);
+  constexpr int extent = size - 1;
+  std::vector<float> grid(PrismNdfSampleCount);
+  for (int row = 0; row < size; ++row) {
+    for (int column = 0; column < size; ++column) {
+      const int diskX = 2 * column - extent;
+      const int diskY = 2 * row - extent;
+      if (diskX * diskX + diskY * diskY > extent * extent) {
+        continue;
+      }
+      const auto basis = BasisAt(static_cast<double>(diskX) / extent, static_cast<double>(diskY) / extent);
+      double base = 0.0;
+      for (size_t term = 0; term < basis.size(); ++term) {
+        base += basis[term] * data.zernikeCoefficients[term];
+      }
+      if (data.baseNonnegative) {
+        base = std::max(0.0, base);
+      }
+      const auto index = static_cast<size_t>(row) * PrismNdfGridSize + static_cast<size_t>(column);
+      grid[index] = static_cast<float>(std::max(0.0, base + (includeResidual ? data.residuals[index] : 0.0F)));
+    }
+  }
+  return grid;
+}
+} // namespace
+
+auto ComputePrismBasisNormalization(const PrismNdfData& data) -> float {
+  const auto grid = ReconstructPrismNdfGrid(data, false);
+  float normalization = 0.0F;
+  std::string error;
+  return ComputePrismProjectedEnergyNormalization(grid, normalization, error) ? normalization : data.normalization;
+}
+
+auto TranslatePrismNdfGrid(std::span<const float> grid, const std::array<float, 2>& sourceOffset)
+    -> std::vector<float> {
+  if (grid.size() != PrismNdfSampleCount) {
+    return {};
+  }
+  constexpr int extent = static_cast<int>(PrismNdfGridSize) - 1;
+  std::vector<float> result(PrismNdfSampleCount);
+  const auto at = [grid](int column, int row) {
+    if (column < 0 || column > extent || row < 0 || row > extent) {
+      return 0.0;
+    }
+    return static_cast<double>(grid[static_cast<size_t>(row) * PrismNdfGridSize + static_cast<size_t>(column)]);
+  };
+  for (int row = 0; row <= extent; ++row) {
+    for (int column = 0; column <= extent; ++column) {
+      const int x = 2 * column - extent;
+      const int y = 2 * row - extent;
+      if (x * x + y * y > extent * extent) {
+        continue;
+      }
+      const double sx = column + static_cast<double>(sourceOffset[0]) * extent * 0.5;
+      const double sy = row + static_cast<double>(sourceOffset[1]) * extent * 0.5;
+      const int x0 = static_cast<int>(std::floor(sx));
+      const int y0 = static_cast<int>(std::floor(sy));
+      const double top = std::lerp(at(x0, y0), at(x0 + 1, y0), sx - x0);
+      const double bottom = std::lerp(at(x0, y0 + 1), at(x0 + 1, y0 + 1), sx - x0);
+      result[static_cast<size_t>(row) * PrismNdfGridSize + static_cast<size_t>(column)] =
+          static_cast<float>(std::lerp(top, bottom, sy - y0));
+    }
+  }
+  return result;
+}
+
+namespace {
+struct PrismRingBand {
+  double inner;
+  double outer;
+};
+
+// The radial detector is only valid for a near-centered, near-circular lobe.
+auto FindPrismRingBand(std::span<const float> grid) -> std::optional<PrismRingBand> {
+  double mass = 0.0;
+  double meanX = 0.0;
+  double meanY = 0.0;
+  double xx = 0.0;
+  double yy = 0.0;
+  double xy = 0.0;
+  constexpr double extent = PrismNdfGridSize - 1;
+  for (uint32_t row = 0; row < PrismNdfGridSize; ++row) {
+    const double y = 2.0 * row / extent - 1.0;
+    for (uint32_t column = 0; column < PrismNdfGridSize; ++column) {
+      const double x = 2.0 * column / extent - 1.0;
+      const double d = grid[static_cast<size_t>(row) * PrismNdfGridSize + column];
+      mass += d;
+      meanX += d * x;
+      meanY += d * y;
+      xx += d * x * x;
+      yy += d * y * y;
+      xy += d * x * y;
+    }
+  }
+  if (!(mass > 0.0) || std::hypot(meanX, meanY) > 0.04 * mass) {
+    return {};
+  }
+  xx -= meanX * meanX / mass;
+  yy -= meanY * meanY / mass;
+  xy -= meanX * meanY / mass;
+  const double trace = xx + yy;
+  const double spread = std::hypot(xx - yy, 2.0 * xy);
+  // Covariance eigenvalue ratio above 1.15 indicates authored azimuthal structure.
+  if (!(trace > 0.0) || spread > trace * (0.15 / 2.15)) {
+    return {};
+  }
+
+  constexpr double step = 0.005;
+  constexpr size_t angularSamples = 256;
+  std::array<double, 145> profile{};
+  for (size_t sample = 0; sample < angularSamples; ++sample) {
+    const double phi = 2.0 * std::numbers::pi * static_cast<double>(sample) / angularSamples;
+    const double x = std::cos(phi);
+    const double y = std::sin(phi);
+    for (size_t bin = 0; bin < profile.size(); ++bin) {
+      const double r = static_cast<double>(bin) * step;
+      profile[bin] += SampleGrid(grid, r * x, r * y) / angularSamples;
+    }
+  }
+  const double peak = *std::ranges::max_element(profile);
+  double bestRise = 0.001 * peak;
+  std::optional<PrismRingBand> ring;
+  for (size_t trough = 32; trough <= 102; ++trough) {
+    for (size_t crest = trough + 3; crest <= trough + 14; ++crest) {
+      const double rise = profile[crest] - profile[trough];
+      if (rise > bestRise && profile[trough - 4] > profile[trough] + 0.5 * rise &&
+          profile[crest + 4] < profile[crest] - 0.5 * rise) {
+        bestRise = rise;
+        ring = PrismRingBand{static_cast<double>(trough) * step, static_cast<double>(crest) * step};
+      }
+    }
+  }
+  return ring;
+}
+// Use the first half-height crossing so rings outside the main lobe do not widen the fit.
+auto PrismLobeHalfWidth(std::span<const float> grid, double x, double y, double peak) -> double {
+  constexpr int extent = static_cast<int>(PrismNdfGridSize) - 1;
+  constexpr double minWidth = 2.0 / extent;
+  double previous = peak;
+  for (int step = 1; step <= extent; ++step) {
+    const double radius = static_cast<double>(step) / extent;
+    const double value = SampleGrid(grid, radius * x, radius * y);
+    const double halfPeak = 0.5 * peak;
+    if (value < halfPeak) {
+      const double crossing = (static_cast<double>(step - 1) + (previous - halfPeak) / (previous - value)) / extent;
+      return std::max(crossing, minWidth);
+    }
+    previous = value;
+  }
+  return 1.0;
+}
+
+void BlendPrismSingleLobe(std::vector<float>& grid, float strength) {
+  constexpr int extent = static_cast<int>(PrismNdfGridSize) - 1;
+  constexpr double diagonal = std::numbers::sqrt2 / 2.0;
+  const double center = SampleGrid(grid, 0.0, 0.0);
+  const double peak = center > 0.0 ? center : *std::ranges::max_element(grid);
+  if (peak <= 0.0) {
+    return;
+  }
+  const auto inverseWidthSquared = [&](double x, double y) {
+    const double width = center > 0.0
+                             ? 0.5 * (PrismLobeHalfWidth(grid, x, y, peak) + PrismLobeHalfWidth(grid, -x, -y, peak))
+                             : 2.0 / extent;
+    return 1.0 / (width * width);
+  };
+  const double xx = inverseWidthSquared(1.0, 0.0);
+  const double yy = inverseWidthSquared(0.0, 1.0);
+  const double xy = 0.5 * (inverseWidthSquared(diagonal, diagonal) - inverseWidthSquared(diagonal, -diagonal));
+  // Limit inconsistent directional measurements to a positive-definite ellipse.
+  const double crossLimit = 0.98 * std::sqrt(xx * yy);
+  const double cross = std::clamp(xy, -crossLimit, crossLimit);
+  for (int row = 0; row <= extent; ++row) {
+    const int diskY = 2 * row - extent;
+    const double y = static_cast<double>(diskY) / extent;
+    for (int column = 0; column <= extent; ++column) {
+      const int diskX = 2 * column - extent;
+      if (diskX * diskX + diskY * diskY > extent * extent) {
+        continue;
+      }
+      const double x = static_cast<double>(diskX) / extent;
+      const double ellipse = xx * x * x + 2.0 * cross * x * y + yy * y * y;
+      const double lobe = peak * std::exp2(-ellipse);
+      auto& sample = grid[static_cast<size_t>(row) * PrismNdfGridSize + static_cast<size_t>(column)];
+      sample = static_cast<float>(std::lerp(static_cast<double>(sample), lobe, strength));
+    }
+  }
+}
+} // namespace
+
+auto BuildCookedPrismNdf(const PrismNdfData& data) -> std::vector<float> {
+  if (data.residuals.size() != PrismNdfSampleCount) {
+    return {};
+  }
+  constexpr int size = static_cast<int>(PrismNdfGridSize);
+  constexpr int extent = size - 1;
+  constexpr std::array weights{1, 4, 6, 4, 1};
+  const auto inDisk = [](int row, int column) {
+    const int x = 2 * column - extent;
+    const int y = 2 * row - extent;
+    return x * x + y * y <= extent * extent;
+  };
+  const auto indexOf = [](int row, int column) {
+    return static_cast<size_t>(row) * PrismNdfGridSize + static_cast<size_t>(column);
+  };
+  auto grid = ReconstructPrismNdfGrid(data, data.residualsEnabled);
+  if (data.centerOffset[0] != 0.0F || data.centerOffset[1] != 0.0F) {
+    grid = TranslatePrismNdfGrid(grid, data.centerOffset);
+  }
+  std::vector<float> filtered = grid;
+  const bool useSingleLobe = data.singleLobeStrength > 0.0F;
+  const auto ring = !useSingleLobe && data.ringFilterStrength > 0.0F ? FindPrismRingBand(grid) : std::nullopt;
+  const bool smoothWholeGrid = !useSingleLobe && data.ringFilterStrength == 0.0F && data.filterDecodedNdf;
+  const bool preserveProfile = useSingleLobe && data.forceIsotropic && data.preserveSingleLobeProfile;
+  if (useSingleLobe && !preserveProfile) {
+    BlendPrismSingleLobe(filtered, data.singleLobeStrength);
+  } else if (smoothWholeGrid || ring) {
+    for (int row = 0; row < size; ++row) {
+      for (int column = 0; column < size; ++column) {
+        if (!inDisk(row, column)) {
+          continue;
+        }
+        double sum = 0.0;
+        int totalWeight = 0;
+        for (size_t tapY = 0; tapY < weights.size(); ++tapY) {
+          const int sampleRow = row + static_cast<int>(tapY) - 2;
+          for (size_t tapX = 0; tapX < weights.size(); ++tapX) {
+            const int sampleColumn = column + static_cast<int>(tapX) - 2;
+            if (!inDisk(sampleRow, sampleColumn)) {
+              continue;
+            }
+            const int weight = weights[tapY] * weights[tapX];
+            sum += static_cast<double>(grid[indexOf(sampleRow, sampleColumn)]) * weight;
+            totalWeight += weight;
+          }
+        }
+        const auto index = indexOf(row, column);
+        double blend = 1.0;
+        if (ring) {
+          const double radius = std::hypot(2.0 * column - extent, 2.0 * row - extent) / extent;
+          const double edge = std::min(radius - ring->inner + 0.04, ring->outer + 0.04 - radius);
+          const double t = std::clamp(edge / 0.035, 0.0, 1.0);
+          blend = data.ringFilterStrength * t * t * (3.0 - 2.0 * t);
+        }
+        filtered[index] = static_cast<float>(std::lerp(static_cast<double>(grid[index]), sum / totalWeight, blend));
+      }
+    }
+  }
+  float normalization = 0.0F;
+  if (data.forceIsotropic) {
+    constexpr size_t angularSamples = 256;
+    std::array<double, PrismNdfGridSize> profile{};
+    for (size_t sample = 0; sample < angularSamples; ++sample) {
+      const double angle = (static_cast<double>(sample) + 0.5) * 2.0 * std::numbers::pi / angularSamples;
+      const double x = std::cos(angle);
+      const double y = std::sin(angle);
+      for (size_t bin = 0; bin < profile.size(); ++bin) {
+        const double radius = static_cast<double>(bin) / extent;
+        profile[bin] += SampleGrid(filtered, radius * x, radius * y) / angularSamples;
+      }
+    }
+    if (preserveProfile) {
+      // The prefix minimum is the highest non-increasing profile that never raises a sample.
+      double ceiling = profile.front();
+      for (double& value : profile) {
+        ceiling = std::min(ceiling, value);
+        value = std::lerp(value, ceiling, data.singleLobeStrength);
+      }
+    }
+    for (int row = 0; row < size; ++row) {
+      for (int column = 0; column < size; ++column) {
+        if (inDisk(row, column)) {
+          const double bin =
+              (std::min)(std::hypot(2.0 * column - extent, 2.0 * row - extent), static_cast<double>(extent));
+          const auto nearest = static_cast<size_t>(bin);
+          const auto next = (std::min)(nearest + 1U, profile.size() - 1U);
+          filtered[indexOf(row, column)] =
+              static_cast<float>(std::lerp(profile[nearest], profile[next], bin - static_cast<double>(nearest)));
+        }
+      }
+    }
+    double radialIntegral = 0.0;
+    for (uint32_t index = 0; index < RadialQuadratureResolution; ++index) {
+      const double radius = (static_cast<double>(index) + 0.5) / RadialQuadratureResolution;
+      radialIntegral += SampleGrid(filtered, radius, 0.0) * radius;
+    }
+    radialIntegral *= 2.0 * std::numbers::pi / RadialQuadratureResolution;
+    if (radialIntegral <= 1.0e-12 || !std::isfinite(radialIntegral)) {
+      return {};
+    }
+    normalization = static_cast<float>(1.0 / radialIntegral);
+  } else {
+    std::string error;
+    if (!ComputePrismProjectedEnergyNormalization(filtered, normalization, error)) {
+      return {};
+    }
+  }
+  if (!std::isfinite(normalization) || normalization <= 0.0F) {
+    return {};
+  }
+  for (auto& sample : filtered) {
+    sample *= normalization;
+  }
+  return filtered;
+}
+
 auto FitPrismNdfPayload(std::span<const float> grid, PrismNdfData& output, std::string& error) -> bool {
   error.clear();
   if (!IsFiniteGrid(grid, error)) {
@@ -334,12 +691,18 @@ auto ComputePrismProjectedEnergyNormalization(std::span<const float> grid, float
   double integral = 0.0;
   constexpr double radialStep = 1.0 / static_cast<double>(RadialQuadratureResolution);
   constexpr double angularStep = 2.0 * std::numbers::pi / static_cast<double>(AngularQuadratureResolution);
+  static const auto diskDirections = [] {
+    std::array<std::array<double, 2>, AngularQuadratureResolution> directions{};
+    for (uint32_t index = 0; index < AngularQuadratureResolution; ++index) {
+      const double angle = (static_cast<double>(index) + 0.5) * angularStep;
+      directions[index] = {std::cos(angle), std::sin(angle)};
+    }
+    return directions;
+  }();
   for (uint32_t radialIndex = 0; radialIndex < RadialQuadratureResolution; ++radialIndex) {
     const double radius = (static_cast<double>(radialIndex) + 0.5) * radialStep;
-    for (uint32_t angularIndex = 0; angularIndex < AngularQuadratureResolution; ++angularIndex) {
-      const double angle = (static_cast<double>(angularIndex) + 0.5) * angularStep;
-      integral +=
-          SampleGrid(grid, radius * std::cos(angle), radius * std::sin(angle)) * radius * radialStep * angularStep;
+    for (const auto& direction : diskDirections) {
+      integral += SampleGrid(grid, radius * direction[0], radius * direction[1]) * radius * radialStep * angularStep;
     }
   }
   if (!std::isfinite(integral) || integral <= 1.0e-12) {

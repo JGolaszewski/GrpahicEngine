@@ -1,11 +1,11 @@
 {
   "schema_version": 2,
   "prism_repository": "https://github.com/JGolaszewski/PRISM",
-  "prism_source_commit": "2d158fd74dfb98ffb72c35562650ab4185a7b514",
+  "prism_source_commit": "de26766142adf38b95179794af2af40c2a9a76bf",
   "e5_model_repository": "https://huggingface.co/intfloat/e5-large-v2",
   "e5_model_revision": "f169b11e22de13617baa190a028a32f3493550b6",
   "decoder_contract": {
-    "contract_version": 1,
+    "contract_version": 2,
     "grid_output": {
       "name": "ndf_grid_flat",
       "dtype": "float32",
@@ -14,6 +14,18 @@
         16384
       ]
     },
+    "component_outputs": {
+      "zernike_coefficients": {
+        "dtype": "float32",
+        "shape": [1, 45]
+      },
+      "residual_grid": {
+        "dtype": "float32",
+        "shape": [1, 1, 128, 128],
+        "activation": "0.1*tanh"
+      }
+    },
+    "reconstruction": "max(max(zernike(coefficients),0)+residual,0)*unit_disk_mask",
     "degree": 8,
     "grid_size": 128
   },
@@ -45,7 +57,7 @@
         }
       }
     },
-    "prism_text_predictor_128.onnx": {
+    "retriever.onnx": {
       "inputs": {
         "embedding": {
           "dtype": "float32",
@@ -72,7 +84,7 @@
         }
       }
     },
-    "prism_vae_decoder_128.onnx": {
+    "vae_decoder.onnx": {
       "inputs": {
         "latent": {
           "dtype": "float32",
@@ -83,6 +95,22 @@
         }
       },
       "outputs": {
+        "zernike_coefficients": {
+          "dtype": "float32",
+          "shape": [
+            1,
+            45
+          ]
+        },
+        "residual_grid": {
+          "dtype": "float32",
+          "shape": [
+            1,
+            1,
+            128,
+            128
+          ]
+        },
         "ndf_grid_flat": {
           "dtype": "float32",
           "shape": [
@@ -131,28 +159,28 @@
       "sha256": "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3"
     },
     {
-      "name": "prism_text_predictor_128.onnx",
-      "release_tag": "prism-onnx-128x128-v1.0.0",
-      "size_bytes": 49216,
-      "sha256": "8f33032d0e4eeb10c9e3c99b8be40163b03ea352e39876afb0efe60c1ceef4ae"
+      "name": "retriever.onnx",
+      "release_tag": "prism-onnx-v1.1.0",
+      "size_bytes": 47572,
+      "sha256": "4e01406cbbee0909b03e79ebe94609f3c6b5f32207e249a715f6684aa7575a8e"
     },
     {
-      "name": "prism_text_predictor_128.onnx.data",
-      "release_tag": "prism-onnx-128x128-v1.0.0",
+      "name": "retriever.onnx.data",
+      "release_tag": "prism-onnx-v1.1.0",
       "size_bytes": 4818816,
       "sha256": "e34fbf777b90d38a59a82fac271ea39c46ea694b4b6c5b8fd1e5c48331334c25"
     },
     {
-      "name": "prism_vae_decoder_128.onnx",
-      "release_tag": "prism-onnx-128x128-v1.0.0",
-      "size_bytes": 105774,
-      "sha256": "2d512a5f1b5935ab13f99076f89436443111eb59f2647d8b1660d36ed090d404"
+      "name": "vae_decoder.onnx",
+      "release_tag": "prism-onnx-v1.1.0",
+      "size_bytes": 102617,
+      "sha256": "c0677ba9e56c5a0aa560f848da872fbff33d8f6e6524c802cfe526bebea660d4"
     },
     {
-      "name": "prism_vae_decoder_128.onnx.data",
-      "release_tag": "prism-onnx-128x128-v1.0.0",
-      "size_bytes": 6802048,
-      "sha256": "509d447893ea0ddce446e8e82859088ddef39ced5d6b244c83a5d1e8df695a49"
+      "name": "vae_decoder.onnx.data",
+      "release_tag": "prism-onnx-v1.1.0",
+      "size_bytes": 6803072,
+      "sha256": "47ff0a90c01a2b300c948e9079b58ae825f6a398249930a858d39b81f4ccf250"
     }
   ]
 }

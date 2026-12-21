@@ -25,6 +25,8 @@ if(BUILD_TESTING)
         DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/unit/rendering/PrismNdfGpuParity.hlsl"
             "${PROJECT_SOURCE_DIR}/GraphicEngineBackends/D3D11/shaders/brdf_common.hlsli"
+            "${PROJECT_SOURCE_DIR}/GraphicEngineBackends/D3D11/shaders/prism_ndf_footprint.hlsli"
+            "${PROJECT_SOURCE_DIR}/GraphicEngineBackends/D3D11/shaders/prism_ibl_quadrature.hlsli"
         VERBATIM
     )
     add_custom_target(PrismNdfGpuParityShader DEPENDS "${PRISM_NDF_GPU_PARITY_SHADER}")
@@ -42,6 +44,7 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/../../GraphicEngineEditor/modules/application/src/EditorSceneDocument.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../GraphicEngineEditor/modules/application/src/EditorEventRouter.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../GraphicEngineEditor/modules/panels/src/AssetDropAssignment.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../../GraphicEngineEditor/modules/panels/src/CameraPreviewPanel.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/../../GraphicEngineEditor/modules/panels/src/ScenePanel.cpp"
     )
     target_link_libraries(GraphicEngineUnitTests PRIVATE

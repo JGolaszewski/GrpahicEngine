@@ -23,7 +23,22 @@ ENGINE_API auto EvaluatePrismZernikeBasis(uint32_t coefficientIndex, double x, d
 
 /// Builds the complete power-of-two mip chain for a signed residual grid by averaging each 2x2 footprint.
 /// Returns an empty chain unless the input contains exactly PrismNdfSampleCount samples.
-ENGINE_API auto BuildPrismNdfResidualMipChain(std::span<const float> residuals) -> std::vector<std::vector<float>>;
+ENGINE_API auto BuildPrismNdfResidualMipChain(std::span<const float> residuals, bool useDiskCoverage = false)
+    -> std::vector<std::vector<float>>;
+
+/// Computes the basis-only unit-energy scale for a v1.1 payload.
+ENGINE_API auto ComputePrismBasisNormalization(const PrismNdfData& data) -> float;
+
+/// Translates the disk grid with bilinear zero-fill and masks the destination disk.
+ENGINE_API auto TranslatePrismNdfGrid(std::span<const float> grid, const std::array<float, 2>& sourceOffset)
+    -> std::vector<float>;
+
+/// Reconstructs, centers and optionally smooths the selected NDF, then normalizes projected energy.
+ENGINE_API auto BuildCookedPrismNdf(const PrismNdfData& data) -> std::vector<float>;
+
+/// Samples a cooked projected-disk grid using the decoder node convention.
+ENGINE_API auto SamplePrismNdfGrid(std::span<const float> grid, float x, float y,
+                                 bool forceIsotropic = false) -> float;
 
 /// Evaluates one Inspector preview sample using the same residual mapping, filtering, mip, and horizon controls as the
 /// shaders. `footprint` is the disk-space distance to a neighboring preview sample; mipLevels comes from

@@ -2389,6 +2389,77 @@ TEST(RenderFinalTests, WARPPrismDirectAndConstantEnvironmentMatchIndependentRefe
   EXPECT_NEAR(directSpecular[1], directReference, 1.0e-4);
   EXPECT_NEAR(directSpecular[2], directReference, 1.0e-4);
 
+  // A camera capture can be the first frame to resolve a newly edited scene material.
+  Engine::SceneMaterialDocument overrideMaterial;
+  overrideMaterial.brdfModel = "prismNdf";
+  overrideMaterial.roughness = 0.4F;
+  overrideMaterial.specularMode = "explicitF0";
+  overrideMaterial.specularF0 = {0.04F, 0.04F, 0.04F};
+  overrideMaterial.generatedNdf.emplace();
+  overrideMaterial.generatedNdf->data = *payload;
+  overrideMaterial.generatedNdf->data.normalization *= 2.0F;
+  Engine::Ecs::MeshRenderer mesh{.PrimitiveType = "sphere"};
+  mesh.Material = std::move(overrideMaterial);
+  ASSERT_TRUE(scene.SetInPlace(created.front().Entity, mesh));
+  const auto firstOverrideCapture = renderer.RenderFinal(scene, camera, imageSize, imageSize);
+  ASSERT_TRUE(firstOverrideCapture.has_value())
+      << (firstOverrideCapture.has_value() ? "" : firstOverrideCapture.error().Message);
+  for (const float channel : CenterSpecular(*firstOverrideCapture, imageSize, imageSize)) {
+    EXPECT_NEAR(channel, 2.0 * directReference, 1.0e-4);
+  }
+  mesh.Material.reset();
+  ASSERT_TRUE(scene.SetInPlace(created.front().Entity, mesh));
+
+  auto ringedMetal = std::make_shared<Engine::PrismNdfData>(*payload);
+  ringedMetal->zernikeCoefficients[0] = 0.0F;
+  ringedMetal->ringFilterStrength = 1.0F;
+  constexpr double extent = Engine::PrismNdfGridSize - 1;
+  for (uint32_t row = 0; row < Engine::PrismNdfGridSize; ++row) {
+    for (uint32_t column = 0; column < Engine::PrismNdfGridSize; ++column) {
+      const double radius = std::hypot(2.0 * column / extent - 1.0, 2.0 * row / extent - 1.0);
+      if (radius <= 1.0) {
+        const double ring = (radius - 0.39) / 0.05;
+        ringedMetal->residuals[static_cast<size_t>(row) * Engine::PrismNdfGridSize + column] =
+            static_cast<float>(std::exp(-68.0 * radius * radius) + 0.22 * std::exp(-ring * ring));
+      }
+    }
+  }
+  auto metalProperties = properties;
+  metalProperties.Metallic = 1.0F;
+  metalProperties.GeneratedNdf = ringedMetal;
+  material->SetProperties(metalProperties);
+  const auto localFiltered = renderer.RenderFinal(scene, camera, imageSize, imageSize);
+  ASSERT_TRUE(localFiltered.has_value());
+  auto singleLobeMetal = std::make_shared<Engine::PrismNdfData>(*ringedMetal);
+  singleLobeMetal->singleLobeStrength = 1.0F;
+  metalProperties.GeneratedNdf = std::move(singleLobeMetal);
+  material->SetProperties(metalProperties);
+  const auto singleLobe = renderer.RenderFinal(scene, camera, imageSize, imageSize);
+  ASSERT_TRUE(singleLobe.has_value());
+  const auto normalizedRebound = [](const Engine::RenderOutput& output) {
+    const auto pixels = output.GetPixels(Engine::RenderAov::SpecularLighting);
+    constexpr size_t center = imageSize / 2;
+    const size_t channels = Engine::RenderOutput::GetDescriptor(Engine::RenderAov::SpecularLighting).ChannelCount;
+    const size_t start = (center * imageSize + center) * channels;
+    float rebound = 0.0F;
+    float minimum = pixels[start];
+    for (size_t column = center + 1U; column < imageSize; ++column) {
+      const float sample = pixels[(center * imageSize + column) * channels];
+      minimum = std::min(minimum, sample);
+      rebound = std::max(rebound, sample - minimum);
+    }
+    return rebound / pixels[start];
+  };
+  ASSERT_GT(CenterSpecular(*localFiltered, imageSize, imageSize)[0], 0.0F);
+  ASSERT_GT(CenterSpecular(*singleLobe, imageSize, imageSize)[0], 0.0F);
+  const float localRebound = normalizedRebound(*localFiltered);
+  const float singleRebound = normalizedRebound(*singleLobe);
+  RecordProperty("LocalFilterLinearRebound", std::to_string(localRebound));
+  RecordProperty("SingleLobeLinearRebound", std::to_string(singleRebound));
+  EXPECT_GT(localRebound, 0.08F);
+  EXPECT_LT(singleRebound, 0.002F);
+  material->SetProperties(properties);
+
   Engine::ImportedImage whiteBaseColor{.name = "PRISM reference white base color",
                                        .mimeType = "image/raw",
                                        .width = 1,
@@ -2404,6 +2475,46 @@ TEST(RenderFinalTests, WARPPrismDirectAndConstantEnvironmentMatchIndependentRefe
   for (size_t channel = 0; channel < directSpecular.size(); ++channel) {
     EXPECT_NEAR(texturedDirectSpecular[channel], directReference, 1.0e-4) << "textured direct channel=" << channel;
   }
+
+  auto componentPayload = std::make_shared<Engine::PrismNdfData>(*payload);
+  componentPayload->baseNonnegative = true;
+  componentPayload->horizonFade = false;
+  componentPayload->mipmappedResiduals = false;
+  componentPayload->zernikeCoefficients[0] = -1.0F;
+  for (uint32_t row = 63; row <= 64; ++row) {
+    for (uint32_t column = 63; column <= 64; ++column) {
+      componentPayload->residuals[row * Engine::PrismNdfGridSize + column] = 1.5F;
+    }
+  }
+  properties.GeneratedNdf = componentPayload;
+  material->SetProperties(properties);
+  const auto componentRender = renderer.RenderFinal(scene, camera, imageSize, imageSize);
+  ASSERT_TRUE(componentRender.has_value()) << (componentRender.has_value() ? "" : componentRender.error().Message);
+  for (const float channel : CenterSpecular(*componentRender, imageSize, imageSize)) {
+    EXPECT_NEAR(channel, 1.5 * directReference, 1.0e-4);
+  }
+  auto cookedPayload = std::make_shared<Engine::PrismNdfData>(*payload);
+  cookedPayload->filterDecodedNdf = true;
+  properties.GeneratedNdf = cookedPayload;
+  material->SetProperties(properties);
+  const auto cookedDirect = renderer.RenderFinal(scene, camera, imageSize, imageSize);
+  ASSERT_TRUE(cookedDirect.has_value()) << (cookedDirect.has_value() ? "" : cookedDirect.error().Message);
+
+  auto footprintPayload = std::make_shared<Engine::PrismNdfData>(*cookedPayload);
+  footprintPayload->filterPixelFootprint = true;
+  properties.GeneratedNdf = footprintPayload;
+  material->SetProperties(properties);
+  const auto footprintDirect = renderer.RenderFinal(scene, camera, imageSize, imageSize);
+  ASSERT_TRUE(footprintDirect.has_value()) << (footprintDirect.has_value() ? "" : footprintDirect.error().Message);
+  const auto cookedCenter = CenterSpecular(*cookedDirect, imageSize, imageSize);
+  const auto footprintCenter = CenterSpecular(*footprintDirect, imageSize, imageSize);
+  for (size_t channel = 0; channel < cookedCenter.size(); ++channel) {
+    EXPECT_GT(cookedCenter[channel], 0.0F);
+    EXPECT_NEAR(footprintCenter[channel], cookedCenter[channel], 1.0e-5F) << "channel=" << channel;
+  }
+
+  properties.GeneratedNdf = payload;
+  material->SetProperties(properties);
 
   const auto skyboxSequence =
       scene.QueueAdd(scene.SceneRootEntity(), Engine::Ecs::Skybox{.EnvironmentGuid = *brightGuid});
@@ -2427,6 +2538,21 @@ TEST(RenderFinalTests, WARPPrismDirectAndConstantEnvironmentMatchIndependentRefe
     EXPECT_NEAR(static_cast<double>(brightSpecular[channel] - directSpecular[channel]), brightReference[channel],
                 2.0e-3 + 5.0e-3 * std::abs(brightReference[channel]))
         << "bright environment channel=" << channel;
+  }
+
+  for (const uint32_t samples : {512U, 2048U}) {
+    auto qualityPayload = std::make_shared<Engine::PrismNdfData>(*payload);
+    qualityPayload->iblSampleCount = samples;
+    properties.GeneratedNdf = qualityPayload;
+    material->SetProperties(properties);
+    const auto quality = renderer.RenderFinal(scene, camera, imageSize, imageSize);
+    ASSERT_TRUE(quality.has_value()) << (quality.has_value() ? "" : quality.error().Message);
+    const auto qualitySpecular = CenterSpecular(*quality, imageSize, imageSize);
+    for (size_t channel = 0; channel < qualitySpecular.size(); ++channel) {
+      EXPECT_NEAR(static_cast<double>(qualitySpecular[channel] - directSpecular[channel]), brightReference[channel],
+                  2.0e-3 + 5.0e-3 * std::abs(brightReference[channel]))
+          << "environment samples=" << samples << " channel=" << channel;
+    }
   }
 
   auto updatedPayload = std::make_shared<Engine::PrismNdfData>(*payload);

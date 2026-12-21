@@ -22,7 +22,7 @@ enum class PrismNdfInferencePhase : uint8_t {
   Encoding,
   Retrieving,
   Decoding,
-  Fitting,
+  Reconstructing,
   Completed,
   Failed,
   Cancelled,

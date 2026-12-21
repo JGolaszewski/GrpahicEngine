@@ -1,10 +1,16 @@
 #include "runtime/include/PrismNdfInferenceService.h"
+#include "../../../modules/runtime/src/PrismNdfInferenceComponents.h"
+#include "rendering/include/renderer/PrismNdfMath.h"
 #include "PrismNdfInferenceControls.h"
 
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <array>
+#include <cmath>
+#include <string>
 #include <stdexcept>
+#include <vector>
 
 namespace Engine {
 
@@ -31,6 +37,103 @@ TEST(PrismNdfInferenceControlsTests, ExplicitControlsOverrideDirectionalDefault)
 
 TEST(PrismNdfInferenceControlsTests, RejectsOutOfRangeNumericControls) {
   EXPECT_THROW(Runtime::Detail::ParsePrismControlFeatures("anisotropy=120%", false), std::runtime_error);
+}
+
+TEST(PrismNdfInferenceComponentsTests, PreservesDecoderCoefficientsAndResidualWithoutRefitting) {
+  std::array<float, PrismNdfCoefficientCount> coefficients{};
+  coefficients[0] = 1.0F;
+  std::vector<float> residual(PrismNdfSampleCount, 0.0F);
+  std::vector<float> compatibilityGrid(PrismNdfSampleCount, 0.0F);
+  for (uint32_t row = 0; row < PrismNdfGridSize; ++row) {
+    const double y = 2.0 * row / static_cast<double>(PrismNdfGridSize - 1) - 1.0;
+    for (uint32_t column = 0; column < PrismNdfGridSize; ++column) {
+      const double x = 2.0 * column / static_cast<double>(PrismNdfGridSize - 1) - 1.0;
+      const size_t index = static_cast<size_t>(row) * PrismNdfGridSize + column;
+      if (x * x + y * y <= 1.0) {
+        residual[index] = static_cast<float>(0.2 * x);
+        compatibilityGrid[index] = 1.0F + residual[index];
+      }
+    }
+  }
+
+  PrismNdfData output;
+  std::vector<float> reconstructed;
+  std::string error;
+  ASSERT_TRUE(Runtime::Detail::BuildPrismNdfPayloadFromComponents(coefficients, residual, compatibilityGrid, false,
+                                                                  output, reconstructed, error))
+      << error;
+  EXPECT_TRUE(output.baseNonnegative);
+  EXPECT_EQ(output.zernikeCoefficients, coefficients);
+  EXPECT_EQ(output.residuals, residual);
+  EXPECT_EQ(reconstructed, compatibilityGrid);
+}
+
+TEST(PrismNdfInferenceComponentsTests, DirectionalRecenterMovesGridCentroidAndKeepsDirectBasis) {
+  std::array<float, PrismNdfCoefficientCount> coefficients{};
+  coefficients[0] = 1.0F;
+  std::vector<float> residual(PrismNdfSampleCount, 0.0F);
+  std::vector<float> compatibilityGrid(PrismNdfSampleCount, 0.0F);
+  for (uint32_t row = 0; row < PrismNdfGridSize; ++row) {
+    const double y = 2.0 * row / static_cast<double>(PrismNdfGridSize - 1) - 1.0;
+    for (uint32_t column = 0; column < PrismNdfGridSize; ++column) {
+      const double x = 2.0 * column / static_cast<double>(PrismNdfGridSize - 1) - 1.0;
+      const size_t index = static_cast<size_t>(row) * PrismNdfGridSize + column;
+      if (x * x + y * y <= 1.0) {
+        residual[index] = static_cast<float>(0.8 * x);
+        compatibilityGrid[index] = 1.0F + residual[index];
+      }
+    }
+  }
+
+  PrismNdfData output;
+  std::vector<float> reconstructed;
+  std::string error;
+  double originalMass = 0.0;
+  double originalCenterX = 0.0;
+  for (uint32_t row = 0; row < PrismNdfGridSize; ++row) {
+    const double y = 2.0 * row / static_cast<double>(PrismNdfGridSize - 1) - 1.0;
+    for (uint32_t column = 0; column < PrismNdfGridSize; ++column) {
+      const double x = 2.0 * column / static_cast<double>(PrismNdfGridSize - 1) - 1.0;
+      const size_t index = static_cast<size_t>(row) * PrismNdfGridSize + column;
+      if (x * x + y * y <= 1.0) {
+        originalMass += compatibilityGrid[index];
+        originalCenterX += compatibilityGrid[index] * x;
+      }
+    }
+  }
+  ASSERT_TRUE(Runtime::Detail::BuildPrismNdfPayloadFromComponents(coefficients, residual, compatibilityGrid, true,
+                                                                  output, reconstructed, error))
+      << error;
+  double mass = 0.0;
+  double centerX = 0.0;
+  for (uint32_t row = 0; row < PrismNdfGridSize; ++row) {
+    const double y = 2.0 * row / static_cast<double>(PrismNdfGridSize - 1) - 1.0;
+    for (uint32_t column = 0; column < PrismNdfGridSize; ++column) {
+      const double x = 2.0 * column / static_cast<double>(PrismNdfGridSize - 1) - 1.0;
+      const size_t index = static_cast<size_t>(row) * PrismNdfGridSize + column;
+      if (x * x + y * y <= 1.0) {
+        mass += reconstructed[index];
+        centerX += reconstructed[index] * x;
+      }
+    }
+  }
+  EXPECT_TRUE(output.baseNonnegative);
+  EXPECT_FALSE(output.equalAngleResiduals);
+  EXPECT_EQ(output.zernikeCoefficients, coefficients);
+  ASSERT_GT(originalMass, 0.0);
+  const double initialOffset = std::abs(originalCenterX / originalMass);
+  const double recenteredOffset = std::abs(centerX / mass);
+  EXPECT_GT(initialOffset, 0.15);
+  EXPECT_LT(recenteredOffset, initialOffset * 0.7);
+  EXPECT_EQ(output.residuals, residual);
+  EXPECT_TRUE(output.UsesCookedDistribution());
+
+  for (const bool withResidual : {false, true}) {
+    output.residualsEnabled = withResidual;
+    const auto cooked = Renderer::BuildCookedPrismNdf(output);
+    ASSERT_EQ(cooked.size(), PrismNdfSampleCount);
+    EXPECT_NEAR(Renderer::SamplePrismNdfGrid(cooked, 0.9F, 0.0F), 0.0F, 0.03F);
+  }
 }
 
 TEST(PrismNdfInferenceServiceTests, PublicApiIsAvailableInEveryBuild) {

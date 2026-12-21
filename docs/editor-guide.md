@@ -94,8 +94,9 @@ The camera controls are in the Inspector's **Camera** section:
 - **Priority** and **Active camera** are scene camera properties used by
   rendering systems.
 
-Click the PiP image to open **Camera Preview**. Use **Refresh** to render it
-again, **Fit** to fit it to the viewer, and **1:1** to display output pixels at
+Click the PiP image to open **Camera Preview**. The open viewer refreshes after
+scene edits, including applied PRISM changes. Use **Refresh** to recapture
+manually, **Fit** to fit the image to the viewer, and **1:1** to display pixels at
 native scale. Drag the image to pan and hover over it while scrolling to zoom.
 The viewer can save a PNG or an EXR; EXR output lets you choose from the
 available render AOVs. See [Scene cameras](rendering/cameras.md) for preview
