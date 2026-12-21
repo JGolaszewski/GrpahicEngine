@@ -33,7 +33,7 @@ selected options, and samples the panorama at `t12`/`s12`.
 
 `NdfParams.z` is a bitfield: bit 0 selects Quintic UV filtering, bit 1 enables
 horizon fade, bit 2 enables mipmapped residual sampling, and bit 3 enables equal-angle
-mapping. Quintic UV applies `6f^5 - 15f^4 + 10f^3` independently per coordinate
+mapping for legacy payloads. PRISM v1.1 residuals share the coefficients' projected-disk encoding and do not use that remap. Quintic UV applies `6f^5 - 15f^4 + 10f^3` independently per coordinate
 before the linear sample. Equal-angle mapping remaps the residual lookup radius as
 `asin(r)/(pi/2)` without changing the source grid. The residual texture contains
 eight levels, 128x128 through 1x1, formed by averaging signed 2x2 footprints.

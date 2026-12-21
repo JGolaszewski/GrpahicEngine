@@ -57,6 +57,7 @@ inline auto BuildPrismNdfPayloadFromComponents(std::span<const float> coefficien
 
   PrismNdfData result;
   result.baseNonnegative = true;
+  result.equalAngleResiduals = false;
   std::ranges::copy(coefficients, result.zernikeCoefficients.begin());
   result.residuals.assign(residual.begin(), residual.end());
   std::vector<float> reconstructed(PrismNdfSampleCount, 0.0F);
@@ -95,10 +96,6 @@ inline auto BuildPrismNdfPayloadFromComponents(std::span<const float> coefficien
   }
 
   if (recenterDirectional) {
-    // The recentered residual is encoded at the same disk coordinates as the
-    // coefficient basis. Equal-angle residual remapping would sample it at a
-    // different radius in the renderer and undo that reconstruction.
-    result.equalAngleResiduals = false;
     if (!std::isfinite(mass) || mass <= 1.0e-12) {
       error = "PRISM directional NDF has no positive in-disk energy to recenter";
       return false;

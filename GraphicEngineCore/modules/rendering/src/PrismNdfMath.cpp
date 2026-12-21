@@ -184,7 +184,7 @@ auto BuildPrismNdfResidualMipChain(std::span<const float> residuals) -> std::vec
 namespace {
 auto MapPreviewResidualUv(const PrismNdfData& data, float x, float y) -> std::array<float, 2> {
   const float radius = std::sqrt(x * x + y * y);
-  if (data.equalAngleResiduals && radius > 1.0e-6F) {
+  if (data.equalAngleResiduals && !data.baseNonnegative && radius > 1.0e-6F) {
     const float mappedRadius = std::asin(std::min(radius, 1.0F)) * (2.0F / std::numbers::pi_v<float>);
     x *= mappedRadius / radius;
     y *= mappedRadius / radius;
