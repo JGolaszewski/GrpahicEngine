@@ -277,6 +277,78 @@ auto EvaluatePrismNdfPreview(const PrismNdfData& data, const std::vector<std::ve
   value = (std::max)(0.0, value + residual);
   return static_cast<float>(value * data.normalization);
 }
+auto SamplePrismNdfGrid(std::span<const float> grid, float x, float y) -> float {
+  if (grid.size() != PrismNdfSampleCount || !std::isfinite(x) || !std::isfinite(y)) {
+    return 0.0F;
+  }
+  return static_cast<float>(SampleGrid(grid, x, y));
+}
+
+auto BuildFilteredPrismNdf(const PrismNdfData& data) -> std::vector<float> {
+  if (data.residuals.size() != PrismNdfSampleCount) {
+    return {};
+  }
+  constexpr int size = static_cast<int>(PrismNdfGridSize);
+  constexpr int extent = size - 1;
+  constexpr std::array weights{1, 4, 6, 4, 1};
+  const auto inDisk = [](int row, int column) {
+    const int x = 2 * column - extent;
+    const int y = 2 * row - extent;
+    return x * x + y * y <= extent * extent;
+  };
+  const auto indexOf = [](int row, int column) { return static_cast<size_t>(row * size + column); };
+  std::vector<float> grid(PrismNdfSampleCount);
+  std::vector<float> filtered(PrismNdfSampleCount);
+  for (int row = 0; row < size; ++row) {
+    for (int column = 0; column < size; ++column) {
+      if (!inDisk(row, column)) {
+        continue;
+      }
+      const double x = 2.0 * column / extent - 1.0;
+      const double y = 2.0 * row / extent - 1.0;
+      const auto basis = BasisAt(x, y);
+      double base = 0.0;
+      for (size_t term = 0; term < basis.size(); ++term) {
+        base += basis[term] * data.zernikeCoefficients[term];
+      }
+      if (data.baseNonnegative) {
+        base = std::max(0.0, base);
+      }
+      const auto index = indexOf(row, column);
+      grid[index] = static_cast<float>(std::max(0.0, base + (data.residualsEnabled ? data.residuals[index] : 0.0)));
+    }
+  }
+  for (int row = 0; row < size; ++row) {
+    for (int column = 0; column < size; ++column) {
+      if (!inDisk(row, column)) {
+        continue;
+      }
+      double sum = 0.0;
+      int totalWeight = 0;
+      for (int dy = -2; dy <= 2; ++dy) {
+        for (int dx = -2; dx <= 2; ++dx) {
+          if (!inDisk(row + dy, column + dx)) {
+            continue;
+          }
+          const int weight = weights[static_cast<size_t>(dy + 2)] * weights[static_cast<size_t>(dx + 2)];
+          sum += static_cast<double>(grid[indexOf(row + dy, column + dx)]) * weight;
+          totalWeight += weight;
+        }
+      }
+      filtered[indexOf(row, column)] = static_cast<float>(sum / totalWeight);
+    }
+  }
+  float normalization = 0.0F;
+  std::string error;
+  if (!ComputePrismProjectedEnergyNormalization(filtered, normalization, error)) {
+    return {};
+  }
+  for (auto& sample : filtered) {
+    sample *= normalization;
+  }
+  return filtered;
+}
+
 auto FitPrismNdfPayload(std::span<const float> grid, PrismNdfData& output, std::string& error) -> bool {
   error.clear();
   if (!IsFiniteGrid(grid, error)) {

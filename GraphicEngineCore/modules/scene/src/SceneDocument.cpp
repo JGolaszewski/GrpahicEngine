@@ -234,7 +234,7 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
   KnownKeys(value,
             {"gridSize", "degree", "dataVersion", "directional", "prompt", "modelVersion", "exporterVersion",
              "normalization", "zernikeCoefficients", "residuals", "baseNonnegative", "residualsEnabled", "residualFilter", "horizonFade",
-             "mipmappedResiduals", "equalAngleResiduals"},
+             "mipmappedResiduals", "equalAngleResiduals", "filterDecodedNdf"},
             warnings, "generatedNdf");
   for (const char* required :
        {"gridSize", "degree", "dataVersion", "normalization", "zernikeCoefficients", "residuals"}) {
@@ -374,9 +374,10 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
     }
   }
   for (const auto& [key, option] :
-       std::array<std::pair<const char*, bool*>, 3>{{{"horizonFade", &generated.data.horizonFade},
+       std::array<std::pair<const char*, bool*>, 4>{{{"horizonFade", &generated.data.horizonFade},
                                                      {"mipmappedResiduals", &generated.data.mipmappedResiduals},
-                                                     {"equalAngleResiduals", &generated.data.equalAngleResiduals}}}) {
+                                                     {"equalAngleResiduals", &generated.data.equalAngleResiduals},
+                                                     {"filterDecodedNdf", &generated.data.filterDecodedNdf}}}) {
     if (value.contains(key)) {
       if (!value.at(key).is_boolean()) {
         error = std::string("generatedNdf.") + key + " must be a boolean";
@@ -704,7 +705,8 @@ auto MaterialJson(const SceneMaterialDocument& material) -> Json {
                                                      : "bilinear"},
                               {"horizonFade", generated.data.horizonFade},
                               {"mipmappedResiduals", generated.data.mipmappedResiduals},
-                              {"equalAngleResiduals", generated.data.equalAngleResiduals}};
+                              {"equalAngleResiduals", generated.data.equalAngleResiduals},
+                              {"filterDecodedNdf", generated.data.filterDecodedNdf}};
   }
   return result;
 }

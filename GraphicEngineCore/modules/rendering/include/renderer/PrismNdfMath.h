@@ -25,6 +25,12 @@ ENGINE_API auto EvaluatePrismZernikeBasis(uint32_t coefficientIndex, double x, d
 /// Returns an empty chain unless the input contains exactly PrismNdfSampleCount samples.
 ENGINE_API auto BuildPrismNdfResidualMipChain(std::span<const float> residuals) -> std::vector<std::vector<float>>;
 
+/// Reconstructs and smooths the selected NDF on its disk, returning projected-normalized samples.
+ENGINE_API auto BuildFilteredPrismNdf(const PrismNdfData& data) -> std::vector<float>;
+
+/// Samples a cooked projected-disk grid using the decoder node convention.
+ENGINE_API auto SamplePrismNdfGrid(std::span<const float> grid, float x, float y) -> float;
+
 /// Evaluates one Inspector preview sample using the same residual mapping, filtering, mip, and horizon controls as the
 /// shaders. `footprint` is the disk-space distance to a neighboring preview sample; mipLevels comes from
 /// BuildPrismNdfResidualMipChain. The compatibility overload infers the aligned-view `noV` from the disk coordinate.

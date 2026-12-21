@@ -9,3 +9,8 @@ The **Generation time** breakdown shows elapsed milliseconds for prompt tokeniza
 **Apply to material** is the only operation that commits a generated preview. It saves the material document first, then updates every scene mesh using that shared material and records one undo step. A failed save or shared-user update rolls back the asset and scene copies and leaves the command history unchanged. Undo and redo save and propagate the corresponding complete material document. If the selected entity or material differs from the request's origin, Apply is rejected as stale.
 
 The model runtime is optional. Builds without it keep ordinary material rendering and saved PRISM payloads available, while the Inspector reports that generation is unavailable.
+
+**Smooth reconstructed NDF** applies a positive five-tap binomial filter along both axes before rendering. The filter
+renormalizes the footprint at the disk boundary, then normalizes projected NDF energy. It uses the selected basis-only
+or full reconstruction and preserves the raw model coefficients and residual. The filtered path samples the cooked
+distribution in both direct lighting and IBL. Residual UV, mip and horizon options apply to the unfiltered path.

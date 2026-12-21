@@ -306,6 +306,7 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
         m_PrismPreviewDirty = true;
       }
     };
+    drawNdfOption("Smooth reconstructed NDF", &Engine::PrismNdfData::filterDecodedNdf);
     drawNdfOption("Horizon fade", &Engine::PrismNdfData::horizonFade);
     drawNdfOption("Mipmapped sampling", &Engine::PrismNdfData::mipmappedResiduals);
     const auto& displayedNdf = m_PrismPreview ? *m_PrismPreview : material.generatedNdf->data;
@@ -400,14 +401,19 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
   }
   if (m_PrismPreviewDirty) {
     const auto residualMipChain = Engine::Renderer::BuildPrismNdfResidualMipChain(m_PrismPreview->residuals);
+    const auto filteredGrid = m_PrismPreview->filterDecodedNdf
+                                  ? Engine::Renderer::BuildFilteredPrismNdf(*m_PrismPreview)
+                                  : std::vector<float>{};
     m_PrismPreviewMaximum = 0.0F;
     for (uint32_t y = 0; y < Engine::PrismNdfGridSize; ++y) {
       for (uint32_t x = 0; x < Engine::PrismNdfGridSize; ++x) {
         const float px = 2.0F * static_cast<float>(x) / static_cast<float>(Engine::PrismNdfGridSize - 1) - 1.0F;
         const float py = 2.0F * static_cast<float>(y) / static_cast<float>(Engine::PrismNdfGridSize - 1) - 1.0F;
         const size_t index = static_cast<size_t>(y) * Engine::PrismNdfGridSize + x;
-        m_PrismPreviewHeatmap[index] = Engine::Renderer::EvaluatePrismNdfPreview(
-            *m_PrismPreview, residualMipChain, px, py, 2.0F / static_cast<float>(Engine::PrismNdfGridSize - 1), 1.0F);
+        m_PrismPreviewHeatmap[index] = m_PrismPreview->filterDecodedNdf
+            ? Engine::Renderer::SamplePrismNdfGrid(filteredGrid, px, py)
+            : Engine::Renderer::EvaluatePrismNdfPreview(*m_PrismPreview, residualMipChain, px, py,
+                  2.0F / static_cast<float>(Engine::PrismNdfGridSize - 1), 1.0F);
         m_PrismPreviewMaximum = (std::max)(m_PrismPreviewMaximum, m_PrismPreviewHeatmap[index]);
       }
     }
@@ -424,7 +430,9 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
         }
         const float nz = std::sqrt(1.0F - radiusSquared);
         const float nDotL = (std::max)(0.0F, nx * light[0] + ny * light[1] + nz * light[2]);
-        const float ndf = Engine::Renderer::EvaluatePrismNdfPreview(*m_PrismPreview, residualMipChain, nx, ny,
+        const float ndf = m_PrismPreview->filterDecodedNdf
+            ? Engine::Renderer::SamplePrismNdfGrid(filteredGrid, nx, ny)
+            : Engine::Renderer::EvaluatePrismNdfPreview(*m_PrismPreview, residualMipChain, nx, ny,
                                                                     2.0F / static_cast<float>(sphereSteps), nz);
         const float shaded = (0.06F + 0.94F * nDotL) * (0.12F + 0.88F * ndf / (m_PrismPreviewMaximum + 1.0e-6F));
         const size_t index = static_cast<size_t>(row) * sphereSteps + column;

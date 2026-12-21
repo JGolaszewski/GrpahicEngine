@@ -77,7 +77,7 @@ SamplerState g_NdfDistributionSampler : register(s6);
 float2 PrismNdfGridUv(float2 uv)
 {
     // Decoder nodes include both endpoints. Sample them at the actual texel centers.
-    return ((uint)g_NdfParams.z & 16u) != 0u ? (uv * 127.0f + 0.5f) / 128.0f : uv;
+    return ((uint)g_NdfParams.z & 48u) != 0u ? (uv * 127.0f + 0.5f) / 128.0f : uv;
 }
 
 float2 PrismNdfFilterUv(float2 uv)
@@ -139,9 +139,13 @@ float3 EvaluatePrismNdfEnvironmentSpecular(float3 normal, float3 viewDirection, 
         float2 residualDy;
         PrismNdfFilterGradients(uv, uvDx, uvDy, residualDx, residualDy);
         const float baseDistribution = g_NdfDistribution.SampleLevel(g_NdfDistributionSampler, PrismNdfGridUv(uv), 0.0f);
-        const float sampledResidual = ((uint)g_NdfParams.z & 4u) != 0u
-            ? g_NdfResidual.SampleGrad(g_NdfResidualSampler, residualUv, residualDx, residualDy)
-            : g_NdfResidual.SampleLevel(g_NdfResidualSampler, residualUv, 0.0f);
+        float sampledResidual = 0.0f;
+        if (((uint)g_NdfParams.z & 32u) == 0u && g_NdfParams.y > 0.5f)
+        {
+            sampledResidual = ((uint)g_NdfParams.z & 4u) != 0u
+                ? g_NdfResidual.SampleGrad(g_NdfResidualSampler, residualUv, residualDx, residualDy)
+                : g_NdfResidual.SampleLevel(g_NdfResidualSampler, residualUv, 0.0f);
+        }
         const float horizonFade = ((uint)g_NdfParams.z & 2u) != 0u
             ? smoothstep(0.0f, 0.1f, horizonNoV) : 1.0f;
         const float residual = g_NdfParams.y > 0.5f ? sampledResidual * horizonFade : 0.0f;
@@ -472,14 +476,17 @@ PS_OUTPUT main_ps(VS_OUTPUT input, bool isFrontFace : SV_IsFrontFace)
             const float2 ndfCoord = float2(dot(query.H, ndfTangent), dot(query.H, ndfBitangent));
             const float2 residualUv = PrismNdfFilterUv(ndfCoord * 0.5f + 0.5f);
             float residual = 0.0f;
-            if (g_NdfParams.y > 0.5f) {
+            if (g_NdfParams.y > 0.5f && ((uint)g_NdfParams.z & 32u) == 0u) {
                 residual = ((uint)g_NdfParams.z & 4u) != 0u
                     ? g_NdfResidual.SampleGrad(g_NdfResidualSampler, residualUv, ddx(residualUv), ddy(residualUv))
                     : g_NdfResidual.SampleLevel(g_NdfResidualSampler, residualUv, 0.0f);
                 if (((uint)g_NdfParams.z & 2u) != 0u) residual *= smoothstep(0.0f, 0.1f, query.NoV);
             }
-            const float distribution = PrismZernikeNdf(ndfCoord, g_NdfCoefficients, residual, g_NdfParams.x,
-                ((uint)g_NdfParams.z & 16u) != 0u);
+            const float distribution = ((uint)g_NdfParams.z & 32u) != 0u
+                ? g_NdfDistribution.SampleLevel(g_NdfDistributionSampler,
+                    PrismNdfGridUv(ndfCoord * 0.5f + 0.5f), 0.0f)
+                : PrismZernikeNdf(ndfCoord, g_NdfCoefficients, residual, g_NdfParams.x,
+                    ((uint)g_NdfParams.z & 16u) != 0u);
             EvaluateMicrofacetBrdfComponents(query, brdfBaseColor, brdfMetallic, brdfF0, alpha,
                 distribution, diffuseFresnelWeight, diffuseBrdf, specularBrdf);
         }

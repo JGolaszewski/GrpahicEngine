@@ -28,6 +28,7 @@ struct PrismNdfData {
   bool horizonFade = true;         ///< Attenuates the signed residual as NoV approaches zero.
   bool mipmappedResiduals = true;  ///< Uses screen-space gradients to select signed-residual mip levels.
   bool equalAngleResiduals = true; ///< Remaps only the residual lookup radius to equal angular steps.
+  bool filterDecodedNdf = false;  ///< Applies disk-aware smoothing to the selected reconstructed distribution.
   auto operator==(const PrismNdfData& other) const noexcept -> bool = default;
 };
 
