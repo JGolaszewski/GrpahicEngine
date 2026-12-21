@@ -323,8 +323,9 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
     drawNdfOption("Smooth reconstructed NDF", &Engine::PrismNdfData::filterDecodedNdf);
     drawNdfOption("Horizon fade", &Engine::PrismNdfData::horizonFade);
     drawNdfOption("Mipmapped sampling", &Engine::PrismNdfData::mipmappedResiduals);
-    const auto& displayedNdf = m_PrismPreview ? *m_PrismPreview : material.generatedNdf->data;
-    if (!displayedNdf.baseNonnegative) {
+    const bool usesLegacyUv = m_PrismPreview ? !m_PrismPreview->baseNonnegative
+                                           : material.generatedNdf && !material.generatedNdf->data.baseNonnegative;
+    if (usesLegacyUv) {
       drawNdfOption("Equal-angle mapping", &Engine::PrismNdfData::equalAngleResiduals);
     }
     ImGui::TextWrapped("Disabling residuals preserves the samples and uses the Zernike coefficient basis alone.");

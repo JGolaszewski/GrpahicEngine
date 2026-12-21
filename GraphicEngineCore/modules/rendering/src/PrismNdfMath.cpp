@@ -337,7 +337,7 @@ auto ReconstructPrismNdfGrid(const PrismNdfData& data, bool includeResidual) -> 
       if (data.baseNonnegative) {
         base = std::max(0.0, base);
       }
-      const auto index = static_cast<size_t>(row * size + column);
+      const auto index = static_cast<size_t>(row) * PrismNdfGridSize + static_cast<size_t>(column);
       grid[index] = static_cast<float>(std::max(0.0, base + (includeResidual ? data.residuals[index] : 0.0F)));
     }
   }
@@ -397,33 +397,35 @@ auto BuildCookedPrismNdf(const PrismNdfData& data) -> std::vector<float> {
     const int y = 2 * row - extent;
     return x * x + y * y <= extent * extent;
   };
-  const auto indexOf = [](int row, int column) { return static_cast<size_t>(row * size + column); };
+  const auto indexOf = [](int row, int column) { return static_cast<size_t>(row) * PrismNdfGridSize + static_cast<size_t>(column); };
   auto grid = ReconstructPrismNdfGrid(data, data.residualsEnabled);
   if (data.centerOffset[0] != 0.0F || data.centerOffset[1] != 0.0F) {
     grid = TranslatePrismNdfGrid(grid, data.centerOffset);
   }
   std::vector<float> filtered = grid;
   if (data.filterDecodedNdf) {
-  for (int row = 0; row < size; ++row) {
-    for (int column = 0; column < size; ++column) {
-      if (!inDisk(row, column)) {
-        continue;
-      }
-      double sum = 0.0;
-      int totalWeight = 0;
-      for (int dy = -2; dy <= 2; ++dy) {
-        for (int dx = -2; dx <= 2; ++dx) {
-          if (!inDisk(row + dy, column + dx)) {
-            continue;
-          }
-          const int weight = weights[static_cast<size_t>(dy + 2)] * weights[static_cast<size_t>(dx + 2)];
-          sum += static_cast<double>(grid[indexOf(row + dy, column + dx)]) * weight;
-          totalWeight += weight;
+    for (int row = 0; row < size; ++row) {
+      for (int column = 0; column < size; ++column) {
+        if (!inDisk(row, column)) {
+          continue;
         }
+        double sum = 0.0;
+        int totalWeight = 0;
+        for (size_t tapY = 0; tapY < weights.size(); ++tapY) {
+          const int sampleRow = row + static_cast<int>(tapY) - 2;
+          for (size_t tapX = 0; tapX < weights.size(); ++tapX) {
+            const int sampleColumn = column + static_cast<int>(tapX) - 2;
+            if (!inDisk(sampleRow, sampleColumn)) {
+              continue;
+            }
+            const int weight = weights[tapY] * weights[tapX];
+            sum += static_cast<double>(grid[indexOf(sampleRow, sampleColumn)]) * weight;
+            totalWeight += weight;
+          }
+        }
+        filtered[indexOf(row, column)] = static_cast<float>(sum / totalWeight);
       }
-      filtered[indexOf(row, column)] = static_cast<float>(sum / totalWeight);
     }
-  }
   }
   float normalization = 0.0F;
   if (data.forceIsotropic) {
@@ -445,7 +447,7 @@ auto BuildCookedPrismNdf(const PrismNdfData& data) -> std::vector<float> {
                                         static_cast<double>(extent));
           const auto nearest = static_cast<size_t>(bin);
           const auto next = (std::min)(nearest + 1U, profile.size() - 1U);
-          filtered[indexOf(row, column)] = static_cast<float>(std::lerp(profile[nearest], profile[next], bin - nearest));
+          filtered[indexOf(row, column)] = static_cast<float>(std::lerp(profile[nearest], profile[next], bin - static_cast<double>(nearest)));
         }
       }
     }

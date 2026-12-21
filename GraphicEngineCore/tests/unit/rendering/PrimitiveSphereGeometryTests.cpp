@@ -58,7 +58,7 @@ TEST(PrimitiveSphereGeometryTests, UvFrameIsOrthonormalAndMatchesBothTextureAxes
       }
     }
 
-    const auto& first = vertices[stack * stride];
+    const auto& first = vertices[static_cast<size_t>(stack) * stride];
     const auto& last = vertices[stack * stride + slices];
     EXPECT_FLOAT_EQ(first.UV[0].x, 0.0F);
     EXPECT_FLOAT_EQ(last.UV[0].x, 1.0F);
