@@ -2,7 +2,7 @@
 
 Select a mesh with a reusable material asset and choose **PRISM generated NDF** in the Inspector. Enter a text description and select directional mode when the distribution should use PRISM's directional conditioning. The Editor starts an asynchronous request and polls immutable status snapshots on the UI thread; no worker callback accesses ImGui or material state.
 
-Generation produces an inline NDF heatmap and a lit-sphere preview. Both are derived from the preview payload and do not change the assigned material or asset. **Cancel generation** requests cancellation and ignores a late result if the selection changed. **Discard preview** drops the preview while retaining the material's current saved payload.
+**NDF diagnostics** shows a heatmap and sphere diagram of the staged or saved distribution. **Camera Preview** shows the scene lighting and refreshes after applying a prediction or editing a saved PRISM setting. **Cancel generation** requests cancellation and ignores a late result if the selection changed. **Discard prediction** restores the saved distribution when one exists.
 
 The **Generation time** breakdown shows elapsed milliseconds for prompt tokenization, text encoding, latent retrieval, NDF decoding, Zernike fitting, and projected-energy normalization. Rows appear as stages finish. The total sums those stages and excludes queue time, model and tokenizer startup, Inspector preview drawing, and applying or saving the material. Failed or cancelled requests show a subtotal for the stages they finished.
 
@@ -35,6 +35,6 @@ the shading frame. It includes the selected basis/residual, centering, isotropy 
 Exterior disk coverage contributes zero. The setting affects direct-light D, while IBL still integrates over
 incident directions. The diagnostic heatmap shows the underlying distribution at level zero.
 
-**PRISM environment samples** selects 128, 512 or 2048 deterministic samples for PRISM specular IBL. Higher counts
+**Environment samples** selects 128, 512 or 2048 deterministic samples for PRISM specular IBL. Higher counts
 refine the incident-light integral for narrow reflections or sharp HDR environments at a higher GPU cost. Older
 materials retain 128 samples. The setting does not affect direct-light sampling.

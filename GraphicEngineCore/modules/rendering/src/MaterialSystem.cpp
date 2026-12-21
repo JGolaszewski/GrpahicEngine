@@ -226,65 +226,71 @@ void MaterialSystem::UpdateDirtyMaterials(nvrhi::ICommandList* commandList) {
   if (commandList == nullptr) {
     return;
   }
-
   for (auto it = m_ActiveMaterials.begin(); it != m_ActiveMaterials.end();) {
     if (const auto material = it->lock()) {
-      const auto constantBuffer = MaterialBackendAccess::GetConstantBuffer(*material);
-      if (material->IsDirty() && (constantBuffer != nullptr)) {
-        const auto properties = material->GetProperties();
-        const bool updateNdf = properties.GeneratedNdf != MaterialBackendAccess::GetUploadedNdf(*material);
-        auto residualTexture = MaterialBackendAccess::GetNdfResidualTexture(*material);
-        auto distributionTexture = MaterialBackendAccess::GetNdfDistributionTexture(*material);
-        if (updateNdf) {
-          if (properties.GeneratedNdf) {
-            if (residualTexture == nullptr) {
-              residualTexture = CreateNdfTexture(m_Device, true);
-            }
-            if (distributionTexture == nullptr) {
-              distributionTexture = CreateNdfTexture(m_Device, false);
-            }
-            if (residualTexture == nullptr || distributionTexture == nullptr) {
-              ++it;
-              continue;
-            }
-          } else {
-            residualTexture = nullptr;
-            distributionTexture = nullptr;
-          }
-        }
-        auto bindingSet = MakeMaterialBindingSet(m_Device, m_StandardLayout, constantBuffer, properties,
-                                                 {material->m_BaseColorTexture, material->m_NormalTexture,
-                                                  material->m_MetallicRoughnessTexture, material->m_OcclusionTexture,
-                                                  material->m_EmissiveTexture},
-                                                 residualTexture != nullptr ? residualTexture : m_FallbackNdfResidual,
-                                                 distributionTexture != nullptr ? distributionTexture
-                                                                                : m_FallbackNdfDistribution,
-                                                 m_NdfResidualSampler, m_MaxTextureAnisotropy);
-        if (bindingSet == nullptr) {
-          ++it;
-          continue;
-        }
-        if (updateNdf && properties.GeneratedNdf) {
-          UploadNdfResidual(commandList, residualTexture, properties.GeneratedNdf->residuals,
-                            properties.GeneratedNdf->baseNonnegative);
-          const auto distribution = BuildNdfDistribution(*properties.GeneratedNdf, material->m_Constants.NdfParams.x);
-          commandList->writeTexture(distributionTexture, 0, 0, distribution.data(), PrismNdfGridSize * sizeof(float),
-                                    0);
-        }
-        commandList->writeBuffer(constantBuffer, &material->m_Constants, sizeof(MaterialGpu));
-        if (updateNdf) {
-          MaterialBackendAccess::SetNdfResidualTexture(*material, std::move(residualTexture));
-          MaterialBackendAccess::SetNdfDistributionTexture(*material, std::move(distributionTexture));
-          MaterialBackendAccess::SetUploadedNdf(*material, properties.GeneratedNdf);
-        }
-        MaterialBackendAccess::SetBindingSet(*material, std::move(bindingSet));
-        material->ClearDirtyFlag();
+      if (material->IsDirty()) {
+        (void)EnsureMaterialUploaded(commandList, *material);
       }
       ++it;
     } else {
       it = m_ActiveMaterials.erase(it);
     }
   }
+}
+
+bool MaterialSystem::EnsureMaterialUploaded(nvrhi::ICommandList* commandList, Material& material) {
+  const auto constantBuffer = MaterialBackendAccess::GetConstantBuffer(material);
+  if (commandList == nullptr || constantBuffer == nullptr) {
+    return false;
+  }
+  if (!material.IsDirty()) {
+    return true;
+  }
+  const auto properties = material.GetProperties();
+  const bool updateNdf = properties.GeneratedNdf != MaterialBackendAccess::GetUploadedNdf(material);
+  auto residualTexture = MaterialBackendAccess::GetNdfResidualTexture(material);
+  auto distributionTexture = MaterialBackendAccess::GetNdfDistributionTexture(material);
+  if (updateNdf) {
+    if (properties.GeneratedNdf) {
+      if (residualTexture == nullptr) {
+        residualTexture = CreateNdfTexture(m_Device, true);
+      }
+      if (distributionTexture == nullptr) {
+        distributionTexture = CreateNdfTexture(m_Device, false);
+      }
+      if (residualTexture == nullptr || distributionTexture == nullptr) {
+        return false;
+      }
+    } else {
+      residualTexture = nullptr;
+      distributionTexture = nullptr;
+    }
+  }
+  auto bindingSet = MakeMaterialBindingSet(
+      m_Device, m_StandardLayout, constantBuffer, properties,
+      {material.m_BaseColorTexture, material.m_NormalTexture, material.m_MetallicRoughnessTexture,
+       material.m_OcclusionTexture, material.m_EmissiveTexture},
+      residualTexture != nullptr ? residualTexture : m_FallbackNdfResidual,
+      distributionTexture != nullptr ? distributionTexture : m_FallbackNdfDistribution, m_NdfResidualSampler,
+      m_MaxTextureAnisotropy);
+  if (bindingSet == nullptr) {
+    return false;
+  }
+  if (updateNdf && properties.GeneratedNdf) {
+    UploadNdfResidual(commandList, residualTexture, properties.GeneratedNdf->residuals,
+                      properties.GeneratedNdf->baseNonnegative);
+    const auto distribution = BuildNdfDistribution(*properties.GeneratedNdf, material.m_Constants.NdfParams.x);
+    commandList->writeTexture(distributionTexture, 0, 0, distribution.data(), PrismNdfGridSize * sizeof(float), 0);
+  }
+  commandList->writeBuffer(constantBuffer, &material.m_Constants, sizeof(MaterialGpu));
+  if (updateNdf) {
+    MaterialBackendAccess::SetNdfResidualTexture(material, std::move(residualTexture));
+    MaterialBackendAccess::SetNdfDistributionTexture(material, std::move(distributionTexture));
+    MaterialBackendAccess::SetUploadedNdf(material, properties.GeneratedNdf);
+  }
+  MaterialBackendAccess::SetBindingSet(material, std::move(bindingSet));
+  material.ClearDirtyFlag();
+  return true;
 }
 
 void MaterialSystem::SetMaxTextureAnisotropy(uint32_t maxAnisotropy) noexcept {

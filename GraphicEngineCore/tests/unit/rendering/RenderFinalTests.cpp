@@ -2389,6 +2389,27 @@ TEST(RenderFinalTests, WARPPrismDirectAndConstantEnvironmentMatchIndependentRefe
   EXPECT_NEAR(directSpecular[1], directReference, 1.0e-4);
   EXPECT_NEAR(directSpecular[2], directReference, 1.0e-4);
 
+  // A camera capture can be the first frame to resolve a newly edited scene material.
+  Engine::SceneMaterialDocument overrideMaterial;
+  overrideMaterial.brdfModel = "prismNdf";
+  overrideMaterial.roughness = 0.4F;
+  overrideMaterial.specularMode = "explicitF0";
+  overrideMaterial.specularF0 = {0.04F, 0.04F, 0.04F};
+  overrideMaterial.generatedNdf.emplace();
+  overrideMaterial.generatedNdf->data = *payload;
+  overrideMaterial.generatedNdf->data.normalization *= 2.0F;
+  Engine::Ecs::MeshRenderer mesh{.PrimitiveType = "sphere"};
+  mesh.Material = std::move(overrideMaterial);
+  ASSERT_TRUE(scene.SetInPlace(created.front().Entity, mesh));
+  const auto firstOverrideCapture = renderer.RenderFinal(scene, camera, imageSize, imageSize);
+  ASSERT_TRUE(firstOverrideCapture.has_value())
+      << (firstOverrideCapture.has_value() ? "" : firstOverrideCapture.error().Message);
+  for (const float channel : CenterSpecular(*firstOverrideCapture, imageSize, imageSize)) {
+    EXPECT_NEAR(channel, 2.0 * directReference, 1.0e-4);
+  }
+  mesh.Material.reset();
+  ASSERT_TRUE(scene.SetInPlace(created.front().Entity, mesh));
+
   Engine::ImportedImage whiteBaseColor{.name = "PRISM reference white base color",
                                        .mimeType = "image/raw",
                                        .width = 1,

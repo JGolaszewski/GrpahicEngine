@@ -1,5 +1,6 @@
 #include "application/include/EditorEventRouter.h"
 #include "events/include/EditorEvents.h"
+#include "panels/include/CameraPreviewPanel.h"
 #include "panels/include/ScenePanel.h"
 
 #include <gtest/gtest.h>
@@ -135,4 +136,50 @@ TEST(ScenePanelImageCaptureTests, ClickingMainViewportStillRoutesViewportCoordin
                                     return event->GetType() == CameraPreviewOpenRequestedEvent::GetStaticType();
                                   }),
             0);
+}
+
+TEST(CameraPreviewPanelTests, SceneChangesRefreshTheOpenCameraOnceAndForgetItOnSceneSwitch) {
+  ImGuiContextScope context;
+  auto scene = std::make_shared<Engine::Scene>();
+  (void)scene->QueueCreate("Preview camera", Engine::InvalidEntityHandle, Engine::Scene::EntityPreset::Camera);
+  const auto created = scene->sync();
+  ASSERT_EQ(created.size(), 1U);
+  ASSERT_TRUE(created.front().Outcome);
+  const auto camera = created.front().Entity;
+  std::vector<Engine::EntityHandle> captures;
+  CameraPreviewPanel panel(
+      [&](Engine::EntityHandle entity) -> Engine::Result<Engine::RenderOutput> {
+        captures.push_back(entity);
+        return Engine::RenderOutput{};
+      },
+      {}, {}, {}, {}, {}, {});
+  const auto draw = [&]() {
+    ImGui::NewFrame();
+    panel.Draw();
+    ImGui::Render();
+  };
+  SceneChangedEvent change(scene);
+  panel.OnEvent(change);
+  CameraPreviewOpenRequestedEvent open(camera);
+  panel.OnEvent(open);
+  draw();
+  EXPECT_EQ(captures, std::vector{camera});
+
+  panel.OnEvent(change);
+  panel.OnEvent(change);
+  EXPECT_EQ(captures.size(), 1U);
+  draw();
+  draw();
+  EXPECT_EQ(captures, (std::vector{camera, camera}));
+
+  panel.Hide();
+  panel.OnEvent(change);
+  draw();
+  EXPECT_EQ(captures.size(), 2U);
+
+  SceneChangedEvent replacement(std::make_shared<Engine::Scene>());
+  panel.OnEvent(replacement);
+  panel.Open();
+  draw();
+  EXPECT_EQ(captures.size(), 2U);
 }

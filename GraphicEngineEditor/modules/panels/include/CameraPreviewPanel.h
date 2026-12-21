@@ -9,12 +9,17 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
-/// On-demand full-resolution viewer for a selected scene camera.
+namespace Engine {
+class Scene;
+}
+
+/// Full-resolution viewer that refreshes the selected camera after scene edits.
 class CameraPreviewPanel final : public EditorPanel {
 public:
   /// Renders the specified scene entity through its authored scene camera.
@@ -61,6 +66,7 @@ private:
   ChooseExportPathFunction m_ChooseExportPath;
   StartExportFunction m_StartExport;
   ExportStatusFunction m_GetExportStatus;
+  std::weak_ptr<Engine::Scene> m_Scene;
   Engine::EntityHandle m_Camera = Engine::InvalidEntityHandle;
   uint32_t m_ImageWidth = 0;
   uint32_t m_ImageHeight = 0;
