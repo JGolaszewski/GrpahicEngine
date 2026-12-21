@@ -2405,6 +2405,26 @@ TEST(RenderFinalTests, WARPPrismDirectAndConstantEnvironmentMatchIndependentRefe
     EXPECT_NEAR(texturedDirectSpecular[channel], directReference, 1.0e-4) << "textured direct channel=" << channel;
   }
 
+  auto componentPayload = std::make_shared<Engine::PrismNdfData>(*payload);
+  componentPayload->baseNonnegative = true;
+  componentPayload->horizonFade = false;
+  componentPayload->mipmappedResiduals = false;
+  componentPayload->zernikeCoefficients[0] = -1.0F;
+  for (uint32_t row = 63; row <= 64; ++row) {
+    for (uint32_t column = 63; column <= 64; ++column) {
+      componentPayload->residuals[row * Engine::PrismNdfGridSize + column] = 1.5F;
+    }
+  }
+  properties.GeneratedNdf = componentPayload;
+  material->SetProperties(properties);
+  const auto componentRender = renderer.RenderFinal(scene, camera, imageSize, imageSize);
+  ASSERT_TRUE(componentRender.has_value()) << (componentRender.has_value() ? "" : componentRender.error().Message);
+  for (const float channel : CenterSpecular(*componentRender, imageSize, imageSize)) {
+    EXPECT_NEAR(channel, 1.5 * directReference, 1.0e-4);
+  }
+  properties.GeneratedNdf = payload;
+  material->SetProperties(properties);
+
   const auto skyboxSequence =
       scene.QueueAdd(scene.SceneRootEntity(), Engine::Ecs::Skybox{.EnvironmentGuid = *brightGuid});
   const auto skyboxAdded = scene.sync();
