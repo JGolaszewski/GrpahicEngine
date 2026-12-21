@@ -893,14 +893,15 @@ TEST(ScenePersistenceTests, MigratesLegacySpecularGlossinessBrdfToWorkflow) {
 TEST(ScenePersistenceTests, RejectsUnsupportedSchemaVersion) {
   TemporaryProject project;
   Engine::AssetManager assets(project.Root());
+  constexpr auto futureVersion = Engine::CurrentSceneSchemaVersion + 1U;
   {
     std::ofstream scene(project.Root() / "future-schema.scene.json", std::ios::binary);
-    scene << R"({"schemaVersion":10,"unitsPerMeter":1.0,"entities":[]})";
+    scene << "{\"schemaVersion\":" << futureVersion << ",\"unitsPerMeter\":1.0,\"entities\":[]}";
   }
 
   const auto loaded = assets.LoadScene("future-schema.scene.json");
   EXPECT_FALSE(loaded);
-  EXPECT_NE(loaded.error.find("unsupported scene schema version 10"), std::string::npos);
+  EXPECT_NE(loaded.error.find("unsupported scene schema version " + std::to_string(futureVersion)), std::string::npos);
 }
 
 TEST(ScenePersistenceTests, RejectsMalformedEntityLightAndCameraFields) {
