@@ -282,6 +282,7 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
     }
     serializedResiduals.push_back(static_cast<float>(number));
   }
+  const uint32_t serializedVersion = generated.dataVersion;
   if (generated.gridSize == PrismNdfGridSize && generated.dataVersion >= 2 &&
       generated.dataVersion <= PrismNdfDataVersion &&
       serializedResiduals.size() == PrismNdfSampleCount) {
@@ -358,7 +359,7 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
       error = "generatedNdf.baseNonnegative must be a boolean";
       return false;
     }
-    generated.data.baseNonnegative = value.at("baseNonnegative").get<bool>();
+    generated.data.baseNonnegative = serializedVersion >= 3 && value.at("baseNonnegative").get<bool>();
   }
   if (value.contains("residualFilter")) {
     if (!value.at("residualFilter").is_string()) {
