@@ -159,7 +159,7 @@ float3 EvaluatePrismNdfEnvironmentSpecular(float3 normal, float3 viewDirection, 
             const float noL = dot(normal, lightDirection);
             if (noL > BRDF_EPSILON)
             {
-                const float smithDenominator = BrdfSmithGgxDenominator(noV, noL, alpha);
+                const float smithDenominator = BrdfSmithGgxDenominator(noV, noL, max(alpha, g_NdfParams.w));
                 const float3 fresnel = BrdfFresnelSchlick(f0, voH);
                 const float3 radiance = g_EnvironmentPanorama.SampleLevel(
                     g_EnvironmentPanoramaSampler, BrdfEnvironmentUv(lightDirection), 0.0f).rgb;
@@ -489,7 +489,7 @@ PS_OUTPUT main_ps(VS_OUTPUT input, bool isFrontFace : SV_IsFrontFace)
                 : PrismZernikeNdf(ndfCoord, g_NdfCoefficients, residual, g_NdfParams.x,
                     ((uint)g_NdfParams.z & 16u) != 0u);
             float3 incidentSpecular;
-            EvaluatePrismDirectComponents(query, brdfBaseColor, brdfMetallic, brdfF0, alpha,
+            EvaluatePrismDirectComponents(query, brdfBaseColor, brdfMetallic, brdfF0, max(alpha, g_NdfParams.w),
                 distribution, diffuseFresnelWeight, diffuseBrdf, incidentSpecular);
             specAccum += incidentSpecular * lightColor * (intensity * attenuation * shadow);
             specularBrdf = 0.0f;

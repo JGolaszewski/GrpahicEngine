@@ -135,3 +135,9 @@ $env:ENGINE_PRISM_GPU_TIMING = '1'
 out/build/x64-debug/bin/GraphicEngineUnitTests.exe `
   --gtest_filter=PrismNdfGpuParityTests.NvidiaD3D11TimestampMeasuresPrismEnvironmentRenderCost
 ```
+
+New component predictions and explicitly filtered payloads use a conservative scalar Smith proxy. CPU quadrature
+matches the largest horizontal projected microsurface area relative to the normal projected area against GGX
+(grazing area alpha/2). The shader uses the larger of this proxy and the authored material alpha for PRISM only.
+This estimate uses the selected basis-only or full NDF at level zero. Direct evaluation cancels the Smith denominator
+against the microfacet cosine factors before multiplying by the incident cosine, and IBL uses the corresponding ratio.
