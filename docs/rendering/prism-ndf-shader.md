@@ -74,7 +74,10 @@ the CPU basis against an independent factorial definition, double-precision
 reconstruction, disk boundary/exterior behavior, signed residual, clamp, and
 normalization.
 
-The PRISM IBL loop samples the projected unit disk uniformly in area using
+The PRISM IBL loop uses 128, 512 or 2048 samples per material. Option bits 8–9 encode the sample budget,
+and legacy materials use 128. Its integer golden-angle phase maps to a bounded sincos argument, avoiding radial
+drift from repeated float rotations. Each sample has an area weight of π/N, independent of the number of accepted
+light directions. The PRISM IBL loop samples the projected unit disk uniformly in area using
 `r = sqrt((i + 0.5) / N)`. Its per-sample integrand is the BRDF half-vector
 change of variables: `D(h) * G(v,l) * F(v,h) * (v·h) / ((n·v)(n·h))`.
 Since the disk sample PDF is `1/π`, the final `π / N` multiplier is the

@@ -34,3 +34,7 @@ prediction stays editable. This setting can be used with or without the signed r
 the shading frame. It includes the selected basis/residual, centering, isotropy and smoothing before sampling.
 Exterior disk coverage contributes zero. The setting affects direct-light D, while IBL still integrates over
 incident directions. The diagnostic heatmap shows the underlying distribution at level zero.
+
+**PRISM environment samples** selects 128, 512 or 2048 deterministic samples for PRISM specular IBL. Higher counts
+refine the incident-light integral for narrow reflections or sharp HDR environments at a higher GPU cost. Older
+materials retain 128 samples. The setting does not affect direct-light sampling.

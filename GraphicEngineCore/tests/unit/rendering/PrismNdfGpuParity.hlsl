@@ -1,5 +1,6 @@
 #include "brdf_common.hlsli"
 #include "prism_ndf_footprint.hlsli"
+#include "prism_ibl_quadrature.hlsli"
 
 struct PrismNdfCase
 {
@@ -30,6 +31,13 @@ void main_cs(uint3 dispatchThreadId : SV_DispatchThreadID)
     }
 
     const PrismNdfCase testCase = g_Cases[dispatchThreadId.x];
+    if (testCase.footprintMode >= 3u)
+    {
+        const uint count = PrismIblSampleCount((testCase.footprintMode - 3u) << 8u);
+        const float3 disk = PrismIblDiskSample((uint)testCase.normalization, count);
+        g_Results[dispatchThreadId.x] = testCase.diskCoord.x * disk.x + testCase.diskCoord.y * disk.y + testCase.residual * disk.z;
+        return;
+    }
     if (testCase.footprintMode != 0u)
     {
         g_Results[dispatchThreadId.x] = SamplePrismNdfFootprint(g_AffineGrid, g_GridSampler, testCase.diskCoord,

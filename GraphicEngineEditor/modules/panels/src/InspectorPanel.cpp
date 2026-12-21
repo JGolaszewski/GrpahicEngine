@@ -282,6 +282,13 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
       }
       m_PrismPreviewDirty = true;
     }
+    const auto usesCookedNdf = [&]() {
+      if (m_PrismPreview) {
+        return m_PrismPreview->UsesCookedDistribution();
+      }
+      return material.generatedNdf && material.generatedNdf->data.UsesCookedDistribution();
+    };
+    ImGui::BeginDisabled(usesCookedNdf());
     auto residualFilter = Engine::PrismNdfResidualFilter::Bilinear;
     if (m_PrismPreview) {
       residualFilter = m_PrismPreview->residualFilter;
@@ -304,6 +311,7 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
       }
       m_PrismPreviewDirty = true;
     }
+    ImGui::EndDisabled();
     const auto setNdfOption = [&](auto member, auto value) {
       if (m_PrismPreview) {
         auto updated = std::make_shared<Engine::PrismNdfData>(*m_PrismPreview);
@@ -334,6 +342,14 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
     drawNdfOption("Smooth reconstructed NDF", &Engine::PrismNdfData::filterDecodedNdf);
     ImGui::EndDisabled();
     drawNdfOption("Direct-light NDF antialiasing", &Engine::PrismNdfData::filterPixelFootprint);
+    const auto sampleCount = getNdfOption(&Engine::PrismNdfData::iblSampleCount);
+    int iblQuality = sampleCount == Engine::PrismIblSampleCounts[1] ? 1
+                   : sampleCount == Engine::PrismIblSampleCounts[2] ? 2 : 0;
+    const char* iblQualityNames[] = {"128 (default)", "512 (high)", "2048 (maximum)"};
+    if (ImGui::Combo("PRISM environment samples", &iblQuality, iblQualityNames, 3)) {
+      setNdfOption(&Engine::PrismNdfData::iblSampleCount, Engine::PrismIblSampleCounts[static_cast<size_t>(iblQuality)]);
+    }
+    ImGui::BeginDisabled(usesCookedNdf());
     drawNdfOption("Horizon fade", &Engine::PrismNdfData::horizonFade);
     drawNdfOption("Mipmapped sampling", &Engine::PrismNdfData::mipmappedResiduals);
     const bool usesLegacyUv = m_PrismPreview ? !m_PrismPreview->baseNonnegative
@@ -341,6 +357,7 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
     if (usesLegacyUv) {
       drawNdfOption("Equal-angle mapping", &Engine::PrismNdfData::equalAngleResiduals);
     }
+    ImGui::EndDisabled();
     ImGui::TextWrapped("Disabling residuals preserves the samples and uses the Zernike coefficient basis alone.");
   }
   ImGui::SeparatorText("PRISM NDF generation");

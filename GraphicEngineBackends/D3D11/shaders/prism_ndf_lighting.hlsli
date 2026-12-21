@@ -2,6 +2,7 @@
 #define ENGINE_PRISM_NDF_LIGHTING
 
 #include "prism_ndf_footprint.hlsli"
+#include "prism_ibl_quadrature.hlsli"
 
 float2 PrismNdfGridUv(float2 uv)
 {
@@ -70,9 +71,8 @@ void PrismFrameForNormal(float3 normal, float3 sourceTangent, float3 sourceBitan
 float3 EvaluatePrismNdfEnvironmentSpecular(float3 normal, float3 viewDirection, float3 tangent,
     float3 bitangent, float handedness, float3 f0, float alpha)
 {
-    static const uint SAMPLE_COUNT = 128u;
-    static const float GOLDEN_COS = -0.737368878f;
-    static const float GOLDEN_SIN = 0.675490294f;
+    const uint sampleCount = PrismIblSampleCount((uint)g_NdfParams.z);
+    const float sampleArea = BRDF_PI / float(sampleCount);
     const float surfaceFootprintX = length(ddx(normal)) + length(ddx(viewDirection));
     const float surfaceFootprintY = length(ddy(normal)) + length(ddy(viewDirection));
     const float horizonNoV = saturate(dot(normal, viewDirection));
@@ -81,15 +81,14 @@ float3 EvaluatePrismNdfEnvironmentSpecular(float3 normal, float3 viewDirection, 
     float3 localTangent;
     float3 localBitangent;
     PrismFrameForNormal(normal, tangent, bitangent, handedness, localTangent, localBitangent);
-    // Keep the quadrature pattern fixed in the material frame. Identical inputs now use identical samples.
-    float2 rotation = float2(1.0f, 0.0f);
-    float2 golden = float2(GOLDEN_COS, GOLDEN_SIN);
+    // Keep the quadrature pattern fixed in the material frame.
     float3 accumulated = 0.0f;
     [loop]
-    for (uint index = 0u; index < SAMPLE_COUNT; ++index)
+    for (uint index = 0u; index < sampleCount; ++index)
     {
-        const float radius = sqrt((float(index) + 0.5f) / float(SAMPLE_COUNT));
-        const float2 disk = rotation * radius;
+        const float3 diskSample = PrismIblDiskSample(index, sampleCount);
+        const float2 disk = diskSample.xy;
+        const float radius = sqrt((float(index) + 0.5f) / float(sampleCount));
         const float2 uv = disk * 0.5f + 0.5f;
         const float2 uvDx = float2(surfaceFootprintX, 0.0f) * (radius * 0.5f);
         const float2 uvDy = float2(0.0f, surfaceFootprintY) * (radius * 0.5f);
@@ -108,7 +107,7 @@ float3 EvaluatePrismNdfEnvironmentSpecular(float3 normal, float3 viewDirection, 
             ? smoothstep(0.0f, 0.1f, horizonNoV) : 1.0f;
         const float residual = g_NdfParams.y > 0.5f ? sampledResidual * horizonFade : 0.0f;
         const float distribution = max(baseDistribution + residual * g_NdfParams.x, 0.0f);
-        const float noH = sqrt(max(1.0f - dot(disk, disk), 0.0f));
+        const float noH = diskSample.z;
         const float3 halfVector = BrdfNormalizeOr(localTangent * disk.x + localBitangent * disk.y + normal * noH, normal);
         const float voH = dot(viewDirection, halfVector);
         if (distribution > 0.0f && noH > BRDF_EPSILON && voH > 0.0f)
@@ -121,13 +120,12 @@ float3 EvaluatePrismNdfEnvironmentSpecular(float3 normal, float3 viewDirection, 
                 const float3 fresnel = BrdfFresnelSchlick(f0, voH);
                 const float3 radiance = g_EnvironmentPanorama.SampleLevel(
                     g_EnvironmentPanoramaSampler, BrdfEnvironmentUv(lightDirection), 0.0f).rgb;
-                accumulated += radiance * fresnel * (distribution * ((2.0f * noL / smithDenominator) * voH / noH));
+                const float weight = (2.0f * noL / smithDenominator) * (voH / noH) * sampleArea;
+                accumulated += radiance * fresnel * (distribution * weight);
             }
         }
-        rotation = float2(rotation.x * golden.x - rotation.y * golden.y,
-                          rotation.x * golden.y + rotation.y * golden.x);
     }
-    return accumulated * (BRDF_PI / float(SAMPLE_COUNT));
+    return accumulated;
 }
 
 #endif

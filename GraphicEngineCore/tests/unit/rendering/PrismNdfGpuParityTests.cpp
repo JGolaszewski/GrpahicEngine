@@ -77,6 +77,15 @@ auto IndependentBasis(uint32_t n, int32_t m, double x, double y) -> double {
 }
 
 auto Reference(const GpuCase& testCase) -> double {
+  if (testCase.footprintMode >= 3) {
+    constexpr double goldenAngle = std::numbers::pi * (3.0 - 2.2360679774997896964);
+    const double index = testCase.normalization;
+    const double count = Engine::PrismIblSampleCounts[testCase.footprintMode - 3U];
+    const double radiusSquared = (index + 0.5) / count;
+    const double radius = std::sqrt(radiusSquared);
+    return radius * (testCase.x * std::cos(index * goldenAngle) + testCase.y * std::sin(index * goldenAngle)) +
+           testCase.residual * std::sqrt(1.0 - radiusSquared);
+  }
   if (testCase.footprintMode != 0) {
     double sum = 0.0;
     for (const double u : {-0.375, -0.125, 0.125, 0.375}) {
@@ -344,6 +353,20 @@ TEST(PrismNdfGpuParityTests, NvidiaD3D11MatchesIndependentDoubleReferenceForAllT
     }
   }
 
+  for (uint32_t tier = 0; tier < Engine::PrismIblSampleCounts.size(); ++tier) {
+    for (uint32_t index : {0U, 1U, Engine::PrismIblSampleCounts[tier] / 2U, Engine::PrismIblSampleCounts[tier] - 1U}) {
+      for (uint32_t component = 0; component < 3U; ++component) {
+        GpuCase testCase;
+        testCase.x = component == 0 ? 1.0F : 0.0F;
+        testCase.y = component == 1 ? 1.0F : 0.0F;
+        testCase.residual = component == 2 ? 1.0F : 0.0F;
+        testCase.normalization = static_cast<float>(index);
+        testCase.footprintMode = tier + 3U;
+        cases.push_back(testCase);
+      }
+    }
+  }
+
   constexpr uint32_t gridSize = Engine::PrismNdfGridSize;
   constexpr float extent = static_cast<float>(gridSize - 1);
   std::vector<float> affineGrid(Engine::PrismNdfSampleCount);
@@ -367,13 +390,17 @@ TEST(PrismNdfGpuParityTests, NvidiaD3D11MatchesIndependentDoubleReferenceForAllT
   ASSERT_HRESULT_SUCCEEDED(device->CreateTexture2D(&textureDesc, &gridData, &texture));
   ComPtr<ID3D11ShaderResourceView> gridView;
   ASSERT_HRESULT_SUCCEEDED(device->CreateShaderResourceView(texture.Get(), nullptr, &gridView));
-  D3D11_SAMPLER_DESC samplerDesc{};
-  samplerDesc.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
-  samplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
-  samplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
-  samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-  samplerDesc.ComparisonFunc = D3D11_COMPARISON_NEVER;
-  samplerDesc.MaxAnisotropy = 1;
+  const D3D11_SAMPLER_DESC samplerDesc{
+      .Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT,
+      .AddressU = D3D11_TEXTURE_ADDRESS_CLAMP,
+      .AddressV = D3D11_TEXTURE_ADDRESS_CLAMP,
+      .AddressW = D3D11_TEXTURE_ADDRESS_CLAMP,
+      .MipLODBias = 0.0F,
+      .MaxAnisotropy = 1,
+      .ComparisonFunc = D3D11_COMPARISON_NEVER,
+      .BorderColor = {},
+      .MinLOD = 0.0F,
+      .MaxLOD = 0.0F};
   ComPtr<ID3D11SamplerState> gridSampler;
   ASSERT_HRESULT_SUCCEEDED(device->CreateSamplerState(&samplerDesc, &gridSampler));
 

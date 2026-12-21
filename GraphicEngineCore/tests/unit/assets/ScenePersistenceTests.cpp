@@ -163,6 +163,7 @@ TEST(ScenePersistenceTests, GeneratedNdfCoefficientsResidualAndPromptRoundTrip) 
   material.generatedNdf->data.forceIsotropic = true;
   material.generatedNdf->data.ringFilterStrength = 0.5F;
   material.generatedNdf->data.filterPixelFootprint = true;
+  material.generatedNdf->data.iblSampleCount = 512;
   material.generatedNdf->prompt = "brushed cobalt metal, fine anisotropic grain";
   material.generatedNdf->modelVersion = "prism-models-v1";
   material.generatedNdf->exporterVersion = "decoder-v2";
@@ -207,6 +208,7 @@ TEST(ScenePersistenceTests, GeneratedNdfCoefficientsResidualAndPromptRoundTrip) 
   EXPECT_EQ(restored.data.forceIsotropic, material.generatedNdf->data.forceIsotropic);
   EXPECT_FLOAT_EQ(restored.data.ringFilterStrength, 0.5F);
   EXPECT_TRUE(restored.data.filterPixelFootprint);
+  EXPECT_EQ(restored.data.iblSampleCount, 512U);
   EXPECT_EQ(restored.prompt, material.generatedNdf->prompt);
   EXPECT_EQ(restored.modelVersion, "prism-models-v1");
   EXPECT_EQ(restored.exporterVersion, "decoder-v2");
@@ -419,6 +421,13 @@ TEST(ScenePersistenceTests, GeneratedNdfValidationFailureMatrixRejectsInvalidPay
   payload = validPayload();
   payload["residualFilter"] = 1;
   expectRejected(payload);
+  const nlohmann::json invalidOptions{
+      {"ringFilterStrength", 1.5}, {"filterPixelFootprint", "enabled"}, {"iblSampleCount", 100000}};
+  for (const auto& [key, invalid] : invalidOptions.items()) {
+    payload = validPayload();
+    payload[key] = invalid;
+    expectRejected(payload);
+  }
   for (const char* option : {"horizonFade", "mipmappedResiduals", "equalAngleResiduals"}) {
     payload = validPayload();
     payload[option] = "enabled";

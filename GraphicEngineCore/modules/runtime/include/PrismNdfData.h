@@ -16,6 +16,7 @@ inline constexpr uint32_t PrismNdfDegree = 8;
 inline constexpr uint32_t PrismNdfCoefficientCount = 45;
 inline constexpr uint32_t PrismNdfSampleCount = PrismNdfGridSize * PrismNdfGridSize;
 inline constexpr uint32_t PrismNdfDataVersion = 5;
+inline constexpr std::array<uint32_t, 3> PrismIblSampleCounts{128, 512, 2048};
 
 enum class PrismNdfResidualFilter : uint8_t { Bilinear = 0, QuinticUv = 1 };
 
@@ -36,6 +37,7 @@ struct PrismNdfData {
   bool forceIsotropic = false; ///< Azimuthally averages the selected reconstruction before rendering.
   float ringFilterStrength = 0.0F; ///< Blend with a disk filter only across a detected concentric ring, in [0,1].
   bool filterPixelFootprint = false; ///< Integrates the complete NDF over the direct-light pixel footprint.
+  uint32_t iblSampleCount = PrismIblSampleCounts.front(); ///< Projected-disk samples for PRISM specular IBL.
   [[nodiscard]] auto UsesCookedDistribution() const noexcept -> bool {
     return filterDecodedNdf || ringFilterStrength > 0.0F || filterPixelFootprint || forceIsotropic || centerOffset[0] != 0.0F || centerOffset[1] != 0.0F;
   }
@@ -46,6 +48,9 @@ struct PrismNdfData {
 inline auto HasValidPrismNdfStorage(const PrismNdfData& data) noexcept -> bool {
   if (data.residuals.size() != PrismNdfSampleCount || !std::isfinite(data.normalization) ||
       data.normalization <= 0.0F) {
+    return false;
+  }
+  if (std::ranges::find(PrismIblSampleCounts, data.iblSampleCount) == PrismIblSampleCounts.end()) {
     return false;
   }
   if (!std::isfinite(data.ringFilterStrength) || data.ringFilterStrength < 0.0F || data.ringFilterStrength > 1.0F) {

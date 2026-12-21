@@ -2422,6 +2422,26 @@ TEST(RenderFinalTests, WARPPrismDirectAndConstantEnvironmentMatchIndependentRefe
   for (const float channel : CenterSpecular(*componentRender, imageSize, imageSize)) {
     EXPECT_NEAR(channel, 1.5 * directReference, 1.0e-4);
   }
+  auto cookedPayload = std::make_shared<Engine::PrismNdfData>(*payload);
+  cookedPayload->filterDecodedNdf = true;
+  properties.GeneratedNdf = cookedPayload;
+  material->SetProperties(properties);
+  const auto cookedDirect = renderer.RenderFinal(scene, camera, imageSize, imageSize);
+  ASSERT_TRUE(cookedDirect.has_value()) << (cookedDirect.has_value() ? "" : cookedDirect.error().Message);
+
+  auto footprintPayload = std::make_shared<Engine::PrismNdfData>(*cookedPayload);
+  footprintPayload->filterPixelFootprint = true;
+  properties.GeneratedNdf = footprintPayload;
+  material->SetProperties(properties);
+  const auto footprintDirect = renderer.RenderFinal(scene, camera, imageSize, imageSize);
+  ASSERT_TRUE(footprintDirect.has_value()) << (footprintDirect.has_value() ? "" : footprintDirect.error().Message);
+  const auto cookedCenter = CenterSpecular(*cookedDirect, imageSize, imageSize);
+  const auto footprintCenter = CenterSpecular(*footprintDirect, imageSize, imageSize);
+  for (size_t channel = 0; channel < cookedCenter.size(); ++channel) {
+    EXPECT_GT(cookedCenter[channel], 0.0F);
+    EXPECT_NEAR(footprintCenter[channel], cookedCenter[channel], 1.0e-5F) << "channel=" << channel;
+  }
+
   properties.GeneratedNdf = payload;
   material->SetProperties(properties);
 
@@ -2447,6 +2467,21 @@ TEST(RenderFinalTests, WARPPrismDirectAndConstantEnvironmentMatchIndependentRefe
     EXPECT_NEAR(static_cast<double>(brightSpecular[channel] - directSpecular[channel]), brightReference[channel],
                 2.0e-3 + 5.0e-3 * std::abs(brightReference[channel]))
         << "bright environment channel=" << channel;
+  }
+
+  for (const uint32_t samples : {512U, 2048U}) {
+    auto qualityPayload = std::make_shared<Engine::PrismNdfData>(*payload);
+    qualityPayload->iblSampleCount = samples;
+    properties.GeneratedNdf = qualityPayload;
+    material->SetProperties(properties);
+    const auto quality = renderer.RenderFinal(scene, camera, imageSize, imageSize);
+    ASSERT_TRUE(quality.has_value()) << (quality.has_value() ? "" : quality.error().Message);
+    const auto qualitySpecular = CenterSpecular(*quality, imageSize, imageSize);
+    for (size_t channel = 0; channel < qualitySpecular.size(); ++channel) {
+      EXPECT_NEAR(static_cast<double>(qualitySpecular[channel] - directSpecular[channel]), brightReference[channel],
+                  2.0e-3 + 5.0e-3 * std::abs(brightReference[channel]))
+          << "environment samples=" << samples << " channel=" << channel;
+    }
   }
 
   auto updatedPayload = std::make_shared<Engine::PrismNdfData>(*payload);
