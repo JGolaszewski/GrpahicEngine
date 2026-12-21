@@ -312,3 +312,28 @@ TEST(PrismNdfMathTests, DecoderGridNodesSampleAtTheirTexelCenters) {
   constexpr float y = 2.0F * row / extent - 1.0F;
   EXPECT_NEAR(Engine::Renderer::EvaluatePrismNdfPreview(data, mips, x, y, 0.02F, 1.0F), 2.0F, 1.0e-4F);
 }
+
+TEST(PrismNdfMathTests, CookedFilterUsesTheSelectedReconstructionAndPreservesProjectedEnergy) {
+  Engine::PrismNdfData data;
+  data.baseNonnegative = true;
+  data.zernikeCoefficients[0] = 1.0F;
+  data.residuals.assign(Engine::PrismNdfSampleCount, 0.0F);
+  constexpr size_t center = 64 * Engine::PrismNdfGridSize + 64;
+  data.residuals[center] = 8.0F;
+  const auto full = Engine::Renderer::BuildFilteredPrismNdf(data);
+  ASSERT_EQ(full.size(), Engine::PrismNdfSampleCount);
+  data.residualsEnabled = false;
+  const auto basis = Engine::Renderer::BuildFilteredPrismNdf(data);
+  ASSERT_EQ(basis.size(), full.size());
+  EXPECT_GT(full[center], basis[center]);
+  EXPECT_LT(full[center], 2.0F * basis[center]);
+  EXPECT_FLOAT_EQ(full.front(), 0.0F);
+  EXPECT_TRUE(std::ranges::all_of(full, [](float value) { return std::isfinite(value) && value >= 0.0F; }));
+  for (const auto* grid : {&full, &basis}) {
+    float scale = 0.0F;
+    std::string error;
+    ASSERT_TRUE(Engine::Renderer::ComputePrismProjectedEnergyNormalization(*grid, scale, error)) << error;
+    EXPECT_NEAR(scale, 1.0F, 1.0e-5F);
+  }
+  EXPECT_FLOAT_EQ(data.residuals[center], 8.0F);
+}
