@@ -148,3 +148,7 @@ For v1.1, the unfiltered basis-only mode computes its own level-zero projected n
 PRISM orientation follows the mesh material tangent and its handedness. Normal-map UV transforms still affect the
 normal-map frame. After normal mapping, PRISM reprojects the material tangent onto the perturbed normal and uses the
 material bitangent as the orientation reference when the tangent projection degenerates.
+
+PRISM IBL uses a deterministic golden-angle pattern in the material frame. Identical shading inputs now use the same
+quadrature points across pixels. This removes variation from the screen-space phase hash. Narrow lobes or sharp
+environment lighting can still exhibit finite-sample error and should be compared against high-sample references.

@@ -467,7 +467,7 @@ PS_OUTPUT main_ps(VS_OUTPUT input, bool isFrontFace : SV_IsFrontFace)
                     BRDF_PI * occlusion;
             }
             ambientSpecular = EvaluatePrismNdfEnvironmentSpecular(N, viewDirection, materialTangent, materialBitangent, tangentHandedness,
-                iblF0, alpha, input.pos.xy) * occlusion;
+                iblF0, alpha) * occlusion;
         }
         else if (g_ModelFlags.y != 1u)
         {

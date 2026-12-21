@@ -59,7 +59,7 @@ void PrismFrameForNormal(float3 normal, float3 sourceTangent, float3 sourceBitan
 }
 
 float3 EvaluatePrismNdfEnvironmentSpecular(float3 normal, float3 viewDirection, float3 tangent,
-    float3 bitangent, float handedness, float3 f0, float alpha, float2 pixelPosition)
+    float3 bitangent, float handedness, float3 f0, float alpha)
 {
     static const uint SAMPLE_COUNT = 128u;
     static const float GOLDEN_COS = -0.737368878f;
@@ -72,11 +72,8 @@ float3 EvaluatePrismNdfEnvironmentSpecular(float3 normal, float3 viewDirection, 
     float3 localTangent;
     float3 localBitangent;
     PrismFrameForNormal(normal, tangent, bitangent, handedness, localTangent, localBitangent);
-    const float phase = frac(sin(dot(pixelPosition, float2(12.9898f, 78.233f))) * 43758.5453f) * 2.0f * BRDF_PI;
-    float2 rotation = float2(cos(phase), sin(phase));
-    // The per-pixel phase only stratifies Monte Carlo samples; it is not a texture footprint.
-    // Estimate the footprint from coherent surface and view variation so random phase changes do
-    // not force unrelated residual samples into coarse mip levels.
+    // Keep the quadrature pattern fixed in the material frame. Identical inputs now use identical samples.
+    float2 rotation = float2(1.0f, 0.0f);
     float2 golden = float2(GOLDEN_COS, GOLDEN_SIN);
     float3 accumulated = 0.0f;
     [loop]

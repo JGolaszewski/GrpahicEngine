@@ -399,7 +399,7 @@ PS_OUTPUT main_ps(VS_OUTPUT input, bool isFrontFace : SV_IsFrontFace)
                 ambientDiffuse = irradiance * diffuseColor * lerp(1.0f, 1.0f - fresnel, diffuseFresnelWeight) / BRDF_PI;
             }
             ambientSpecular = EvaluatePrismNdfEnvironmentSpecular(N, viewDirection, tangent, bitangent, tangentHandedness,
-                iblF0, alpha, input.pos.xy);
+                iblF0, alpha);
         }
         else if (g_ModelFlags.y != 1u)
         {
