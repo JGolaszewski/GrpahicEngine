@@ -327,7 +327,8 @@ TEST(PrismNdfMathTests, CookedFilterUsesTheSelectedReconstructionAndPreservesPro
   const auto basis = Engine::Renderer::BuildCookedPrismNdf(data);
   ASSERT_EQ(basis.size(), full.size());
   EXPECT_GT(full[center], basis[center]);
-  EXPECT_LT(full[center], 2.0F * basis[center]);
+  // The center weight is (6/16)^2 and the added impulse has height 8.
+  EXPECT_NEAR(full[center] / basis[center], 1.0F + 8.0F * 36.0F / 256.0F, 0.01F);
   EXPECT_FLOAT_EQ(full.front(), 0.0F);
   EXPECT_TRUE(std::ranges::all_of(full, [](float value) { return std::isfinite(value) && value >= 0.0F; }));
   for (const auto* grid : {&full, &basis}) {
