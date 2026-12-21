@@ -483,8 +483,10 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
       generated.data = *m_PrismPreview;
       generated.directional = m_PrismPreviewDirectional;
       generated.prompt = m_PrismPreviewPrompt;
-      generated.modelVersion = "PRISM release model";
-      generated.exporterVersion = "PRISM grid / degree-8 Zernike fit";
+      if (m_PrismStatus && m_PrismStatus->phase == Engine::PrismNdfInferencePhase::Completed) {
+        generated.modelVersion = m_PrismStatus->modelProvenance;
+      }
+      generated.exporterVersion = "PRISM direct Zernike coefficients and signed residual";
       EmitEvent(std::make_unique<PrismNdfApplyRequestedEvent>(entity, materialGuid, std::move(generated), [this] {
         m_PrismEditorRequested = false;
         m_PrismPreviewFromSaved = true;
