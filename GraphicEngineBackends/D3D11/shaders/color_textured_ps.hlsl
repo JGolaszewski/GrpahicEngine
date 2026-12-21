@@ -322,15 +322,7 @@ PS_OUTPUT main_ps(VS_OUTPUT input, bool isFrontFace : SV_IsFrontFace)
             const float range = max(g_Lights[i].PositionRange.w, 0.001f);
             const float3 toLight = lightPosition - input.worldPos;
             const float distance = length(toLight);
-            if (distance <= 0.0001f)
-            {
-                continue;
-            }
-            attenuation = BrdfInverseSquareRangeAttenuation(distance, range);
-            if (attenuation <= 0.0f)
-            {
-                continue;
-            }
+            attenuation = distance > 0.0001f ? BrdfInverseSquareRangeAttenuation(distance, range) : 0.0f;
             L = toLight / max(distance, 0.0001f);
         }
         else if (usePosition > 0.5f)
@@ -340,21 +332,12 @@ PS_OUTPUT main_ps(VS_OUTPUT input, bool isFrontFace : SV_IsFrontFace)
             float3 toLight       = lightPosition - input.worldPos;
             float  distance      = length(toLight);
 
-            if (distance <= 0.0001f)
-            {
-                continue;
-            }
-
-            if (distance > range)
-            {
-                continue;
-            }
-
+            attenuation = distance > 0.0001f && distance <= range ? 1.0f : 0.0f;
             L = toLight / max(distance, 0.0001f);
             float radial = saturate(1.0f - (distance / range));
             attenuation *= radial * radial;
 
-            float3 lightToPixel    = normalize(input.worldPos - lightPosition);
+            float3 lightToPixel    = -L;
             float  cone            = dot(lightDir, lightToPixel);
             float  innerCos        = g_Lights[i].ConeParams.x;
             float  outerCos        = g_Lights[i].ConeParams.y;
@@ -482,9 +465,9 @@ PS_OUTPUT main_ps(VS_OUTPUT input, bool isFrontFace : SV_IsFrontFace)
                     iblF0, saturate(dot(N, viewDirection)), saturate(roughness));
                 ambientDiffuse = irradiance * diffuseColor * lerp(1.0f, 1.0f - fresnel, diffuseFresnelWeight) /
                     BRDF_PI * occlusion;
-                ambientSpecular = EvaluatePrismNdfEnvironmentSpecular(N, viewDirection, materialTangent, materialBitangent,
-                    iblF0, alpha, input.pos.xy) * occlusion;
             }
+            ambientSpecular = EvaluatePrismNdfEnvironmentSpecular(N, viewDirection, materialTangent, materialBitangent,
+                iblF0, alpha, input.pos.xy) * occlusion;
         }
         else if (g_ModelFlags.y != 1u)
         {

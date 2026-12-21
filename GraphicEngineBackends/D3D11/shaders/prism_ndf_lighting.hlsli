@@ -53,6 +53,8 @@ float3 EvaluatePrismNdfEnvironmentSpecular(float3 normal, float3 viewDirection, 
     static const uint SAMPLE_COUNT = 128u;
     static const float GOLDEN_COS = -0.737368878f;
     static const float GOLDEN_SIN = 0.675490294f;
+    const float surfaceFootprintX = length(ddx(normal)) + length(ddx(viewDirection));
+    const float surfaceFootprintY = length(ddy(normal)) + length(ddy(viewDirection));
     const float horizonNoV = saturate(dot(normal, viewDirection));
     if (horizonNoV <= BRDF_EPSILON) return 0.0f;
     const float noV = max(horizonNoV, BRDF_EPSILON);
@@ -64,8 +66,6 @@ float3 EvaluatePrismNdfEnvironmentSpecular(float3 normal, float3 viewDirection, 
     // The per-pixel phase only stratifies Monte Carlo samples; it is not a texture footprint.
     // Estimate the footprint from coherent surface and view variation so random phase changes do
     // not force unrelated residual samples into coarse mip levels.
-    const float surfaceFootprintX = length(ddx(normal)) + length(ddx(viewDirection));
-    const float surfaceFootprintY = length(ddy(normal)) + length(ddy(viewDirection));
     float2 golden = float2(GOLDEN_COS, GOLDEN_SIN);
     float3 accumulated = 0.0f;
     [loop]
