@@ -14,3 +14,7 @@ The model runtime is optional. Builds without it keep ordinary material renderin
 renormalizes the footprint at the disk boundary, then normalizes projected NDF energy. It uses the selected basis-only
 or full reconstruction and preserves the raw model coefficients and residual. The filtered path samples the cooked
 distribution in both direct lighting and IBL. Residual UV, mip and horizon options apply to the unfiltered path.
+
+Turning directional conditioning off leaves the anisotropy control unspecified unless the prompt sets it. The model
+can still predict an azimuth-dependent NDF. A prompt roughness control targets the predicted distribution, while the
+material's Roughness setting is a separate renderer control.

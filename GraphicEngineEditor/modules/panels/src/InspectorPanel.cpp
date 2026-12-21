@@ -317,8 +317,8 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
   }
   ImGui::SeparatorText("PRISM NDF generation");
   ImGui::InputTextMultiline("Text prompt", m_PrismPrompt.data(), m_PrismPrompt.size(), ImVec2(-1.0F, 72.0F));
-  ImGui::Checkbox("Directional distribution", &m_PrismDirectional);
-  ImGui::TextWrapped("Prompt and directional settings remain a preview until you apply the generated NDF.");
+  ImGui::Checkbox("Directional conditioning and centering", &m_PrismDirectional);
+  ImGui::TextWrapped("With conditioning off, the prediction can still vary by azimuth. Prompt roughness conditions the NDF.");
 
   const bool available = m_PrismGeneration.isAvailable && m_PrismGeneration.isAvailable();
   if (!available) {
@@ -476,7 +476,7 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
     }
   }
   ImGui::TextWrapped("Prompt: %s%s", m_PrismPreviewPrompt.c_str(),
-                     m_PrismPreviewDirectional ? " (directional)" : " (isotropic)");
+                     m_PrismPreviewDirectional ? " (directional conditioning)" : " (unconditioned directionality)");
   if ((!m_PrismPreviewFromSaved || material.brdfModel != "prismNdf") && !materialGuid.empty()) {
     if (ImGui::Button("Apply to material")) {
       Engine::SceneGeneratedNdfDocument generated;
