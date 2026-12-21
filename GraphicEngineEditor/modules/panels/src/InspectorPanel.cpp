@@ -985,6 +985,7 @@ void InspectorPanel::DrawEntityInspector() {
           m_PrismMaterialGuid = mesh.MaterialGuid;
         } else {
           if (brdfIndex != 8) {
+            material.generatedNdf.reset();
             ResetPrismNdfEditor(true);
             m_PrismEditorEntity = entity;
             m_PrismMaterialGuid = mesh.MaterialGuid;
