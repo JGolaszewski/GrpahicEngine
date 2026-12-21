@@ -9,13 +9,13 @@
 
 namespace Engine {
 
-/// Version 6 PRISM NDF payload shared by serialized materials and the renderer.
+/// Version 7 PRISM NDF payload shared by serialized materials and the renderer.
 /// Residual samples use a 128x128 row-major grid; scene loading migrates version 1 64x64 payloads.
 inline constexpr uint32_t PrismNdfGridSize = 128;
 inline constexpr uint32_t PrismNdfDegree = 8;
 inline constexpr uint32_t PrismNdfCoefficientCount = 45;
 inline constexpr uint32_t PrismNdfSampleCount = PrismNdfGridSize * PrismNdfGridSize;
-inline constexpr uint32_t PrismNdfDataVersion = 6;
+inline constexpr uint32_t PrismNdfDataVersion = 7;
 inline constexpr std::array<uint32_t, 3> PrismIblSampleCounts{128, 512, 2048};
 
 enum class PrismNdfResidualFilter : uint8_t { Bilinear = 0, QuinticUv = 1 };
@@ -37,6 +37,7 @@ struct PrismNdfData {
   bool forceIsotropic = false;         ///< Azimuthally averages the selected reconstruction before rendering.
   float ringFilterStrength = 0.0F;     ///< Blend with a disk filter only across a detected concentric ring, in [0,1].
   float singleLobeStrength = 0.0F;     ///< Blend with a smooth fit to the central reflection lobe, in [0,1].
+  bool preserveSingleLobeProfile = false; ///< Limit outward rebounds instead of fitting a Gaussian when isotropic.
   bool filterPixelFootprint = false;   ///< Integrates the complete NDF over the direct-light pixel footprint.
   uint32_t iblSampleCount = PrismIblSampleCounts.front(); ///< Projected-disk samples for PRISM specular IBL.
   [[nodiscard]] auto UsesCookedDistribution() const noexcept -> bool {

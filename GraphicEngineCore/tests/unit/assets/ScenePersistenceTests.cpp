@@ -163,6 +163,7 @@ TEST(ScenePersistenceTests, GeneratedNdfCoefficientsResidualAndPromptRoundTrip) 
   material.generatedNdf->data.forceIsotropic = true;
   material.generatedNdf->data.ringFilterStrength = 0.5F;
   material.generatedNdf->data.singleLobeStrength = 0.75F;
+  material.generatedNdf->data.preserveSingleLobeProfile = true;
   material.generatedNdf->data.filterPixelFootprint = true;
   material.generatedNdf->data.iblSampleCount = 512;
   material.generatedNdf->prompt = "brushed cobalt metal, fine anisotropic grain";
@@ -209,6 +210,7 @@ TEST(ScenePersistenceTests, GeneratedNdfCoefficientsResidualAndPromptRoundTrip) 
   EXPECT_EQ(restored.data.forceIsotropic, material.generatedNdf->data.forceIsotropic);
   EXPECT_FLOAT_EQ(restored.data.ringFilterStrength, 0.5F);
   EXPECT_FLOAT_EQ(restored.data.singleLobeStrength, 0.75F);
+  EXPECT_TRUE(restored.data.preserveSingleLobeProfile);
   EXPECT_TRUE(restored.data.filterPixelFootprint);
   EXPECT_EQ(restored.data.iblSampleCount, 512U);
   EXPECT_EQ(restored.prompt, material.generatedNdf->prompt);
@@ -308,6 +310,7 @@ TEST(ScenePersistenceTests, GeneratedNdfV5KeepsExistingFilterAndDefaultsSingleLo
   EXPECT_EQ(material->generatedNdf->dataVersion, Engine::PrismNdfDataVersion);
   EXPECT_FLOAT_EQ(material->generatedNdf->data.ringFilterStrength, 0.5F);
   EXPECT_FLOAT_EQ(material->generatedNdf->data.singleLobeStrength, 0.0F);
+  EXPECT_FALSE(material->generatedNdf->data.preserveSingleLobeProfile);
 }
 
 TEST(ScenePersistenceTests, GeneratedNdfV2DefaultsToUnclampedBasisWhenMigrated) {
@@ -456,6 +459,7 @@ TEST(ScenePersistenceTests, GeneratedNdfValidationFailureMatrixRejectsInvalidPay
   expectRejected(payload);
   const nlohmann::json invalidOptions{{"ringFilterStrength", 1.5},
                                       {"singleLobeStrength", -0.5},
+      {"preserveSingleLobeProfile", 1},
                                       {"filterPixelFootprint", "enabled"},
                                       {"iblSampleCount", 100000}};
   for (const auto& [key, invalid] : invalidOptions.items()) {

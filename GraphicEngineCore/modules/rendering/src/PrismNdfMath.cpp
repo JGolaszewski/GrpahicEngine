@@ -533,7 +533,8 @@ auto BuildCookedPrismNdf(const PrismNdfData& data) -> std::vector<float> {
   const bool useSingleLobe = data.singleLobeStrength > 0.0F;
   const auto ring = !useSingleLobe && data.ringFilterStrength > 0.0F ? FindPrismRingBand(grid) : std::nullopt;
   const bool smoothWholeGrid = !useSingleLobe && data.ringFilterStrength == 0.0F && data.filterDecodedNdf;
-  if (useSingleLobe) {
+  const bool preserveProfile = useSingleLobe && data.forceIsotropic && data.preserveSingleLobeProfile;
+  if (useSingleLobe && !preserveProfile) {
     BlendPrismSingleLobe(filtered, data.singleLobeStrength);
   } else if (smoothWholeGrid || ring) {
     for (int row = 0; row < size; ++row) {
@@ -578,6 +579,14 @@ auto BuildCookedPrismNdf(const PrismNdfData& data) -> std::vector<float> {
       for (size_t bin = 0; bin < profile.size(); ++bin) {
         const double radius = static_cast<double>(bin) / extent;
         profile[bin] += SampleGrid(filtered, radius * x, radius * y) / angularSamples;
+      }
+    }
+    if (preserveProfile) {
+      // The prefix minimum is the highest non-increasing profile that never raises a sample.
+      double ceiling = profile.front();
+      for (double& value : profile) {
+        ceiling = std::min(ceiling, value);
+        value = std::lerp(value, ceiling, data.singleLobeStrength);
       }
     }
     for (int row = 0; row < size; ++row) {

@@ -254,7 +254,8 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
              "ringFilterStrength",
              "filterPixelFootprint",
              "iblSampleCount",
-             "singleLobeStrength"},
+             "singleLobeStrength",
+             "preserveSingleLobeProfile"},
             warnings, "generatedNdf");
   for (const char* required :
        {"gridSize", "degree", "dataVersion", "normalization", "zernikeCoefficients", "residuals"}) {
@@ -310,6 +311,10 @@ auto ReadGeneratedNdf(const Json& value, SceneGeneratedNdfDocument& generated, s
     return false;
   }
   if (serializedVersion >= 6 && !ReadNumber(value, "singleLobeStrength", generated.data.singleLobeStrength, error)) {
+    return false;
+  }
+  if (serializedVersion >= 7 &&
+      !ReadBool(value, "preserveSingleLobeProfile", generated.data.preserveSingleLobeProfile, error)) {
     return false;
   }
   if (serializedVersion >= 4 && value.contains("centerOffset") &&
@@ -738,6 +743,7 @@ auto MaterialJson(const SceneMaterialDocument& material) -> Json {
                               {"forceIsotropic", generated.data.forceIsotropic},
                               {"ringFilterStrength", generated.data.ringFilterStrength},
                               {"singleLobeStrength", generated.data.singleLobeStrength},
+                              {"preserveSingleLobeProfile", generated.data.preserveSingleLobeProfile},
                               {"filterPixelFootprint", generated.data.filterPixelFootprint},
                               {"iblSampleCount", generated.data.iblSampleCount}};
   }

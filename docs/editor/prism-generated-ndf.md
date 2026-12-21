@@ -36,6 +36,10 @@ It preserves approximate widths and orientation, renormalizes the projected ener
 and environment lighting. Positive values take precedence over local and whole-grid smoothing. This option can
 remove intentional secondary structure as well as rings. Existing materials default to **0.00**.
 
+With **Enforce rotational isotropy** on, select **Preserve highlight profile** as the **Single-lobe method**
+to suppress outward rebounds while retaining the original central falloff. At strength **1.00** the cooked
+radial profile cannot rise outward. Projected-energy normalization can change the peak intensity.
+
 **Direct-light NDF antialiasing** averages 16 samples of the complete NDF over the projected pixel footprint in
 the shading frame. It includes the selected basis/residual, centering, isotropy and smoothing before sampling.
 Exterior disk coverage contributes zero. The setting affects direct-light D, while IBL still integrates over

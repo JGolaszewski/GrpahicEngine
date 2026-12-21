@@ -32,3 +32,7 @@ Version 6 adds optional `generatedNdf.singleLobeStrength` in `[0, 1]`. The CPU c
 ellipse from the central NDF half-height widths after centering, blends with a Gaussian on the projected disk,
 and normalizes the final sampled distribution. Full strength uses the fitted lobe for direct and environment
 lighting. Older versions migrate with zero strength.
+
+Version 7 adds optional `generatedNdf.preserveSingleLobeProfile`. With isotropy and positive single-lobe strength,
+the cook blends the azimuthally averaged profile toward its prefix minimum before projected normalization. Both
+direct and environment lighting use the cooked result. Older materials retain the Gaussian method.

@@ -463,6 +463,26 @@ TEST(PrismNdfMathTests, SingleLobeSuppressionRemovesBroadRingsAndRetainsElliptic
   ASSERT_TRUE(Engine::Renderer::ComputePrismProjectedEnergyNormalization(strong, normalization, error)) << error;
   EXPECT_NEAR(normalization, 1.0F, 1.0e-5F);
 
+  data.forceIsotropic = true;
+  data.ringFilterStrength = 0.0F;
+  data.singleLobeStrength = 0.0F;
+  data.preserveSingleLobeProfile = true;
+  const auto isotropic = Engine::Renderer::BuildCookedPrismNdf(data);
+  data.singleLobeStrength = 1.0F;
+  const auto preserved = Engine::Renderer::BuildCookedPrismNdf(data);
+  ASSERT_EQ(preserved.size(), isotropic.size());
+  ASSERT_EQ(preserved.size(), Engine::PrismNdfSampleCount);
+  EXPECT_NEAR(relative(preserved, 0.05F, 0.0F), relative(isotropic, 0.05F, 0.0F), 1.0e-5F);
+  EXPECT_NEAR(relative(preserved, 0.12F, 0.0F), relative(isotropic, 0.12F, 0.0F), 1.0e-5F);
+  EXPECT_LT(relative(preserved, 0.39F, 0.0F), 0.09F);
+  float last = 1.0F;
+  for (int step = 1; step <= 512; ++step) {
+    const float value = relative(preserved, static_cast<float>(step) / 512.0F, 0.0F);
+    EXPECT_LE(value, last + 1.0e-6F) << "radial sample " << step;
+    last = value;
+  }
+
+  data.forceIsotropic = false;
   data.residualsEnabled = false;
   data.zernikeCoefficients[0] = 1.0F;
   const auto basisOnly = Engine::Renderer::BuildCookedPrismNdf(data);

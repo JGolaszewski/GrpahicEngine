@@ -434,8 +434,16 @@ auto InspectorPanel::DrawPrismNdfSettings(Engine::SceneMaterialDocument& materia
   if (ImGui::SliderFloat("Single-lobe suppression", &singleLobe, 0.0F, 1.0F, "%.2f", ImGuiSliderFlags_AlwaysClamp)) {
     setNdfOption(&Engine::PrismNdfData::singleLobeStrength, singleLobe);
   }
-  ImGui::SetItemTooltip("At 1.00, keep one smooth reflection lobe fitted to the central highlight. "
+  ImGui::SetItemTooltip("At 1.00, keep the central reflection and suppress secondary lobes. "
                         "Positive values replace local and whole-grid smoothing.");
+  if (getNdfOption(&Engine::PrismNdfData::forceIsotropic)) {
+    int method = getNdfOption(&Engine::PrismNdfData::preserveSingleLobeProfile) ? 1 : 0;
+    const char* methods[] = {"Gaussian fit", "Preserve highlight profile"};
+    if (ImGui::Combo("Single-lobe method", &method, methods, 2)) {
+      setNdfOption(&Engine::PrismNdfData::preserveSingleLobeProfile, method == 1);
+    }
+    ImGui::SetItemTooltip("Preserve highlight profile lowers outward rebounds in the isotropic NDF.");
+  }
   ImGui::BeginDisabled(singleLobe > 0.0F);
   float ringFilter = getNdfOption(&Engine::PrismNdfData::ringFilterStrength);
   if (ImGui::SliderFloat("Local ring filter", &ringFilter, 0.0F, 1.0F, "%.2f", ImGuiSliderFlags_AlwaysClamp)) {
