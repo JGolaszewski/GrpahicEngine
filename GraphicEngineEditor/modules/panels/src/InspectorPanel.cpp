@@ -400,7 +400,11 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
     return materialChanged;
   }
   if (m_PrismPreviewDirty) {
-    const auto residualMipChain = Engine::Renderer::BuildPrismNdfResidualMipChain(m_PrismPreview->residuals);
+    auto previewData = *m_PrismPreview;
+    if (previewData.baseNonnegative && !previewData.residualsEnabled && !previewData.filterDecodedNdf) {
+      previewData.normalization = Engine::Renderer::ComputePrismBasisNormalization(previewData);
+    }
+    const auto residualMipChain = Engine::Renderer::BuildPrismNdfResidualMipChain(previewData.residuals);
     const auto filteredGrid = m_PrismPreview->filterDecodedNdf
                                   ? Engine::Renderer::BuildFilteredPrismNdf(*m_PrismPreview)
                                   : std::vector<float>{};
@@ -412,7 +416,7 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
         const size_t index = static_cast<size_t>(y) * Engine::PrismNdfGridSize + x;
         m_PrismPreviewHeatmap[index] = m_PrismPreview->filterDecodedNdf
             ? Engine::Renderer::SamplePrismNdfGrid(filteredGrid, px, py)
-            : Engine::Renderer::EvaluatePrismNdfPreview(*m_PrismPreview, residualMipChain, px, py,
+            : Engine::Renderer::EvaluatePrismNdfPreview(previewData, residualMipChain, px, py,
                   2.0F / static_cast<float>(Engine::PrismNdfGridSize - 1), 1.0F);
         m_PrismPreviewMaximum = (std::max)(m_PrismPreviewMaximum, m_PrismPreviewHeatmap[index]);
       }
@@ -432,7 +436,7 @@ auto InspectorPanel::DrawPrismNdfEditor(Engine::EntityHandle entity, const std::
         const float nDotL = (std::max)(0.0F, nx * light[0] + ny * light[1] + nz * light[2]);
         const float ndf = m_PrismPreview->filterDecodedNdf
             ? Engine::Renderer::SamplePrismNdfGrid(filteredGrid, nx, ny)
-            : Engine::Renderer::EvaluatePrismNdfPreview(*m_PrismPreview, residualMipChain, nx, ny,
+            : Engine::Renderer::EvaluatePrismNdfPreview(previewData, residualMipChain, nx, ny,
                                                                     2.0F / static_cast<float>(sphereSteps), nz);
         const float shaded = (0.06F + 0.94F * nDotL) * (0.12F + 0.88F * ndf / (m_PrismPreviewMaximum + 1.0e-6F));
         const size_t index = static_cast<size_t>(row) * sphereSteps + column;

@@ -25,6 +25,9 @@ ENGINE_API auto EvaluatePrismZernikeBasis(uint32_t coefficientIndex, double x, d
 /// Returns an empty chain unless the input contains exactly PrismNdfSampleCount samples.
 ENGINE_API auto BuildPrismNdfResidualMipChain(std::span<const float> residuals) -> std::vector<std::vector<float>>;
 
+/// Computes the basis-only unit-energy scale for a v1.1 payload.
+ENGINE_API auto ComputePrismBasisNormalization(const PrismNdfData& data) -> float;
+
 /// Reconstructs and smooths the selected NDF on its disk, returning projected-normalized samples.
 ENGINE_API auto BuildFilteredPrismNdf(const PrismNdfData& data) -> std::vector<float>;
 

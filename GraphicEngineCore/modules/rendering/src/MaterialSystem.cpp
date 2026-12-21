@@ -25,7 +25,7 @@ auto CreateNdfResidualTexture(nvrhi::IDevice* device) -> nvrhi::TextureHandle {
   return device->createTexture(desc);
 }
 
-auto BuildNdfDistribution(const PrismNdfData& payload) -> std::array<float, PrismNdfSampleCount> {
+auto BuildNdfDistribution(const PrismNdfData& payload, float normalization) -> std::array<float, PrismNdfSampleCount> {
   std::array<float, PrismNdfSampleCount> distribution{};
   if (payload.filterDecodedNdf) {
     const auto filtered = BuildFilteredPrismNdf(payload);
@@ -50,7 +50,7 @@ auto BuildNdfDistribution(const PrismNdfData& payload) -> std::array<float, Pris
       if (payload.baseNonnegative) {
         base = (std::max)(0.0, base);
       }
-      distribution[index] = static_cast<float>(base * payload.normalization);
+      distribution[index] = static_cast<float>(base * normalization);
     }
   }
   return distribution;
@@ -248,7 +248,7 @@ void MaterialSystem::UpdateDirtyMaterials(nvrhi::ICommandList* commandList) {
               residualReady = false;
             } else {
               UploadNdfResidual(commandList, residualTexture, properties.GeneratedNdf->residuals);
-              UploadNdfResidual(commandList, distributionTexture, BuildNdfDistribution(*properties.GeneratedNdf));
+              UploadNdfResidual(commandList, distributionTexture, BuildNdfDistribution(*properties.GeneratedNdf, material->m_Constants.NdfParams.x));
               MaterialBackendAccess::SetUploadedNdf(*material, properties.GeneratedNdf);
             }
           } else {

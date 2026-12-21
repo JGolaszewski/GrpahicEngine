@@ -149,6 +149,12 @@ void Material::SetProperties(const MaterialProperties& properties) {
   }
   MaterialGpu constants = BuildMaterialGpu(properties);
   constants.NdfParams.w = m_Constants.NdfParams.w;
+  if (properties.GeneratedNdf && properties.GeneratedNdf->baseNonnegative &&
+      !properties.GeneratedNdf->residualsEnabled && !properties.GeneratedNdf->filterDecodedNdf) {
+    constants.NdfParams.x = properties.GeneratedNdf == m_GeneratedNdf
+                                ? m_Constants.NdfParams.x
+                                : ComputePrismBasisNormalization(*properties.GeneratedNdf);
+  }
   if (properties.GeneratedNdf != m_GeneratedNdf) {
     constants.NdfParams.w = properties.GeneratedNdf &&
                                     (properties.GeneratedNdf->baseNonnegative || properties.GeneratedNdf->filterDecodedNdf)

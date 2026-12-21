@@ -141,3 +141,5 @@ matches the largest horizontal projected microsurface area relative to the norma
 (grazing area alpha/2). The shader uses the larger of this proxy and the authored material alpha for PRISM only.
 This estimate uses the selected basis-only or full NDF at level zero. Direct evaluation cancels the Smith denominator
 against the microfacet cosine factors before multiplying by the incident cosine, and IBL uses the corresponding ratio.
+
+For v1.1, the unfiltered basis-only mode computes its own level-zero projected normalization. The original full-grid scale remains in the material asset.

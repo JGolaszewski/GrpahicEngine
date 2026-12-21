@@ -284,6 +284,44 @@ auto SamplePrismNdfGrid(std::span<const float> grid, float x, float y) -> float 
   return static_cast<float>(SampleGrid(grid, x, y));
 }
 
+namespace {
+auto ReconstructPrismNdfGrid(const PrismNdfData& data, bool includeResidual) -> std::vector<float> {
+  if (data.residuals.size() != PrismNdfSampleCount) {
+    return {};
+  }
+  constexpr int size = static_cast<int>(PrismNdfGridSize);
+  constexpr int extent = size - 1;
+  std::vector<float> grid(PrismNdfSampleCount);
+  for (int row = 0; row < size; ++row) {
+    for (int column = 0; column < size; ++column) {
+      const int diskX = 2 * column - extent;
+      const int diskY = 2 * row - extent;
+      if (diskX * diskX + diskY * diskY > extent * extent) {
+        continue;
+      }
+      const auto basis = BasisAt(static_cast<double>(diskX) / extent, static_cast<double>(diskY) / extent);
+      double base = 0.0;
+      for (size_t term = 0; term < basis.size(); ++term) {
+        base += basis[term] * data.zernikeCoefficients[term];
+      }
+      if (data.baseNonnegative) {
+        base = std::max(0.0, base);
+      }
+      const auto index = static_cast<size_t>(row * size + column);
+      grid[index] = static_cast<float>(std::max(0.0, base + (includeResidual ? data.residuals[index] : 0.0F)));
+    }
+  }
+  return grid;
+}
+} // namespace
+
+auto ComputePrismBasisNormalization(const PrismNdfData& data) -> float {
+  const auto grid = ReconstructPrismNdfGrid(data, false);
+  float normalization = 0.0F;
+  std::string error;
+  return ComputePrismProjectedEnergyNormalization(grid, normalization, error) ? normalization : data.normalization;
+}
+
 auto BuildFilteredPrismNdf(const PrismNdfData& data) -> std::vector<float> {
   if (data.residuals.size() != PrismNdfSampleCount) {
     return {};
@@ -297,27 +335,8 @@ auto BuildFilteredPrismNdf(const PrismNdfData& data) -> std::vector<float> {
     return x * x + y * y <= extent * extent;
   };
   const auto indexOf = [](int row, int column) { return static_cast<size_t>(row * size + column); };
-  std::vector<float> grid(PrismNdfSampleCount);
+  const auto grid = ReconstructPrismNdfGrid(data, data.residualsEnabled);
   std::vector<float> filtered(PrismNdfSampleCount);
-  for (int row = 0; row < size; ++row) {
-    for (int column = 0; column < size; ++column) {
-      if (!inDisk(row, column)) {
-        continue;
-      }
-      const double x = 2.0 * column / extent - 1.0;
-      const double y = 2.0 * row / extent - 1.0;
-      const auto basis = BasisAt(x, y);
-      double base = 0.0;
-      for (size_t term = 0; term < basis.size(); ++term) {
-        base += basis[term] * data.zernikeCoefficients[term];
-      }
-      if (data.baseNonnegative) {
-        base = std::max(0.0, base);
-      }
-      const auto index = indexOf(row, column);
-      grid[index] = static_cast<float>(std::max(0.0, base + (data.residualsEnabled ? data.residuals[index] : 0.0)));
-    }
-  }
   for (int row = 0; row < size; ++row) {
     for (int column = 0; column < size; ++column) {
       if (!inDisk(row, column)) {
